@@ -46,3 +46,13 @@ def test_an_ordinary_score_prints_at_two_decimals(tmp_path, score, text):
 
 def test_a_negative_tiny_value_keeps_its_sign_and_digits():
     assert [_format_score(v) for v in (-1e-4, -0.5, 0.0)] == ["-0.0001", "-0.50", "0.00"]
+
+
+@pytest.mark.parametrize("score", [4e-5, 1e-12])
+def test_summarize_keeps_tiny_score_mean_nonzero(tmp_path, score):
+    batch = tmp_path / "b1"
+    for rep in range(3):
+        _cell(batch, "t", "guidance:raw", rep, score=score)
+    summary = summarize(batch)
+    assert summary["rows"][0]["score"] == pytest.approx(score, rel=1e-3, abs=0)
+    assert _result_texts(batch) != ["score 0.00"]
