@@ -374,7 +374,7 @@ def summarize(batch_dir: Path) -> dict[str, Any]:
                 row["first_useful"] = first
             if score_only:
                 scores = [0.0 if r["grade"]["status"] == "grader_failure" else r["grade"]["score"] for r in recs]
-                row.update(kind="score", score=_mean([0.0 if s is None else s for s in scores]))
+                row.update(kind="score", score=_mean([0.0 if s is None else s for s in scores], digits=None))
             else:
                 wins = sum(bool(r["grade"]["success"]) for r in recs)
                 row.update(kind="gate", successes=wins, success_rate=round(wins / n, 4), ci95=wilson(wins, n))
@@ -612,6 +612,9 @@ def wilson(successes: int, n: int, z: float = 1.959964) -> tuple[float, float]:
     return (round(max(0.0, centre - half), 4), round(min(1.0, centre + half), 4))
 
 
-def _mean(values: list[Any]) -> float | None:
+def _mean(values: list[Any], digits: int | None = 4) -> float | None:
     nums = [float(v) for v in values if isinstance(v, (int, float)) and not isinstance(v, bool)]
-    return round(sum(nums) / len(nums), 4) if nums else None
+    if not nums:
+        return None
+    mean = sum(nums) / len(nums)
+    return mean if digits is None else round(mean, digits)
