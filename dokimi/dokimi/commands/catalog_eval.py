@@ -252,7 +252,7 @@ def _emit(report: dict[str, Any], out: Path, root: Path) -> None:
     shared = shared_problems(report["problems"], report["skills"])
     evaluation = {row["name"]: row["evaluation"] for row in report["skills"]}
     states: dict[str, int] = {}
-    rows = [{key: row[key] for key in ("name", "path", "evaluation")} for row in report["skills"]]
+    rows = [{"name": row["name"], "path": row.get("path"), "evaluation": row["evaluation"]} for row in report["skills"]]
     for row in rows:
         state = row["evaluation"]
         states[state] = states.get(state, 0) + 1
