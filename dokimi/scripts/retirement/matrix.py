@@ -1,0 +1,193 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
+"""Run all indexed edits in a private clone. Resume completed rows with the same evidence."""
+
+import argparse
+import hashlib
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+from collections import defaultdict
+from pathlib import Path
+
+import coverage
+
+from scripts import mutate_changed as mc
+from scripts.retirement.source import inputs
+
+SEED = "8171"
+PLUGIN = Path(__file__).parent.resolve()
+
+
+def passing(phases):
+    return all(phases.get(phase) == "passed" for phase in ("setup", "call", "teardown"))
+
+
+def baseline_cases(directory):
+    cases = defaultdict(dict)
+    for file in sorted(directory.glob("*.jsonl")):
+        with file.open(encoding="utf-8") as stream:
+            for line in stream:
+                node, phase, outcome, _, _ = json.loads(line)
+                old = cases[node].setdefault(phase, outcome)
+                if old != outcome:
+                    raise ValueError(f"conflicting baseline for {node}")
+    if not cases:
+        raise ValueError("missing baseline results")
+    return {node for node, phases in cases.items() if passing(phases)}
+
+
+def cases_for(edit, contexts, passed):
+    # Include every spanned line of a multiline expression. Collection has no individual owner.
+    seen = set()
+    for line in range(min(edit["line"], edit["start"][0]), edit["end"][0] + 1):
+        seen.update(contexts.get(line, ()))
+    if not seen or "" in seen:
+        return passed
+    return seen & passed
+
+
+def classify(code, observed, expected):
+    failed = {case for case in expected if "failed" in observed.get(case, {}).values()}
+    missing = {case for case in expected if not passing(observed.get(case, {}))} - failed
+    if code not in (0, 1) or missing or (code == 1) != bool(failed):
+        return "inconclusive", sorted(failed), len(missing)
+    return "complete", sorted(failed), 0
+
+
+def measure(project, scratch, cases, timeout):
+    selected = scratch / "cases.json"
+    selected.write_text(json.dumps(sorted(cases)), encoding="utf-8")
+    output = scratch / "observed.json"
+    output.unlink(missing_ok=True)
+    env = {"RETIRE_OBSERVATIONS": str(output), "RETIRE_SELECTED": str(selected),
+           "PYTHONPATH": os.pathsep.join([str(PLUGIN), os.environ.get("PYTHONPATH", "")])}
+    files = sorted({node.split("::", 1)[0] for node in cases})
+    args = ["-p", "observations", "--randomly-seed", SEED, "--tb=no", "--maxfail=0", *files]
+    code, log = mc._pytest(project, args, timeout, env)
+    observed = json.loads(output.read_text(encoding="utf-8")) if output.exists() else {}
+    status, failed, missing = classify(code, observed, cases)
+    return {"status": status, "failed": failed, "missing": missing, "exit": code,
+            "detail": log[-1200:] if status != "complete" else ""}
+
+
+def trial(work, scratch, row, cases, timeout):
+    edit = mc.Mutant(**row)
+    target = work / edit.path
+    original = target.read_text(encoding="utf-8")
+    try:
+        mc._write_source(target, mc.apply(original, edit))
+        answer = measure(work / "dokimi", scratch, cases, timeout)
+    finally:
+        mc._write_source(target, original)
+    if answer["failed"]:
+        control = measure(work / "dokimi", scratch, set(answer["failed"]), timeout)
+        if control["status"] != "complete" or control["failed"]:
+            answer["status"] = "inconclusive"
+            answer["control"] = control
+    return answer
+
+
+def checkpoint(path, signature):
+    db = sqlite3.connect(path)
+    with db:
+        db.execute("CREATE TABLE IF NOT EXISTS identity (signature TEXT PRIMARY KEY)")
+        db.execute("CREATE TABLE IF NOT EXISTS trials (id INTEGER PRIMARY KEY, evidence TEXT NOT NULL)")
+        old = db.execute("SELECT signature FROM identity").fetchall()
+        if old and old != [(signature,)]:
+            raise ValueError("checkpoint belongs to different code, tests, interpreter or coverage")
+        db.execute("INSERT OR IGNORE INTO identity VALUES (?)", (signature,))
+    return db
+
+
+def signature(args):
+    sha = hashlib.sha256()
+    for path in [args.inventory, args.baseline / "footprints.sqlite", args.baseline / "baseline.json",
+                 *sorted((args.baseline / "phases").glob("*.jsonl")),
+                 *sorted(PLUGIN.glob("*.py")), Path(mc.__file__)]:
+        with path.open("rb") as stream:
+            sha.update(hashlib.file_digest(stream, "sha256").digest())
+    sha.update(sys.version.encode())
+    sha.update(subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], cwd=mc.REPO))
+    return sha.hexdigest()
+
+
+def scan(args, db, key, work, scratch):
+    manifest = json.loads(args.inventory.read_text(encoding="utf-8"))
+    passed = baseline_cases(args.baseline / "phases")
+    data = coverage.CoverageData(basename=str(args.baseline / "footprints.sqlite"))
+    data.read()
+    metadata = json.loads((args.baseline / "baseline.json").read_text(encoding="utf-8"))
+    if metadata["input"] != inputs(work) or metadata["python"] != sys.version:
+        raise ValueError("baseline inputs or interpreter differ from the private clone")
+    original_root = Path(metadata["root"])
+    measured = set(data.measured_files())
+    if str(original_root / "dokimi/cli.py") not in measured:
+        raise ValueError("coverage does not match the specified source root")
+    done = {row[0] for row in db.execute("SELECT id FROM trials")}
+    last = None
+    started = time.monotonic()
+    for index, row in enumerate(manifest["mutants"]):
+        if index in done or index % args.shards != args.shard:
+            continue
+        path = row["path"]
+        if path != last:
+            if hashlib.sha256((work / path).read_bytes()).hexdigest() != manifest["files"][path]["sha256"]:
+                raise ValueError(f"indexed edits belong to a different version of {path}")
+            contexts = data.contexts_by_lineno(str(original_root / path))
+            last = path
+        cases = passed if args.full_suite else cases_for(row, contexts, passed)
+        begin = time.monotonic()
+        result = trial(work, scratch, row, cases or passed, args.timeout)
+        result.update(index=index, seconds=round(time.monotonic() - begin, 3), selected=len(cases or passed))
+        encoded = json.dumps(result, separators=(",", ":"))
+        with db:
+            db.execute("INSERT INTO trials VALUES (?,?)", (index, encoded))
+        print(f"RETIRE_ROW {key} {encoded}", flush=True)
+        if args.seconds and time.monotonic() - started >= args.seconds:
+            break
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("inventory", type=Path)
+    parser.add_argument("baseline", type=Path)
+    parser.add_argument("checkpoint", type=Path)
+    parser.add_argument("--shard", type=int, default=0)
+    parser.add_argument("--shards", type=int, default=1)
+    parser.add_argument("--seconds", type=float, help="finish the current row then checkpoint")
+    parser.add_argument("--timeout", type=float, default=1800)
+    parser.add_argument("--full-suite", action="store_true")
+    parser.add_argument("--resume-log", type=Path, help="recover rows streamed before a launcher interruption")
+    args = parser.parse_args()
+    if not 0 <= args.shard < args.shards:
+        parser.error("--shard is zero-based and must be less than --shards")
+    key = signature(args) + ("-full" if args.full_suite else "-cover")
+    db = checkpoint(args.checkpoint, key)
+    if args.resume_log:
+        recover(db, key, args.resume_log)
+    with tempfile.TemporaryDirectory(prefix="retire-trial-") as tmp:
+        work = Path(tmp) / "source"
+        subprocess.run(["git", "clone", "-q", "--local", str(mc.REPO), str(work)], check=True)
+        subprocess.run(["git", "checkout", "-q", "--detach", "HEAD"], cwd=work, check=True)
+        scan(args, db, key, work, Path(tmp))
+    db.close()
+
+
+def recover(db, key, log):
+    prefix = f"RETIRE_ROW {key} "
+    with log.open(encoding="utf-8") as lines, db:
+        for line in lines:
+            if line.startswith(prefix) and line.endswith("\n"):
+                encoded = line[len(prefix):].rstrip("\n")
+                index = json.loads(encoded)["index"]
+                db.execute("INSERT OR IGNORE INTO trials VALUES (?,?)", (index, encoded))
+
+
+if __name__ == "__main__":
+    main()

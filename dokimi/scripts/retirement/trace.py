@@ -1,0 +1,30 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
+"""Coverage and exact pytest node IDs for a retirement baseline (including Python children)."""
+
+import json
+import os
+from pathlib import Path
+
+import coverage
+import pytest
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_protocol(item, nextitem):
+    cov = coverage.Coverage.current()
+    if cov is None:
+        raise RuntimeError("retirement trace did not start in the pytest worker")
+    cov.switch_context(item.nodeid)
+    try:
+        return (yield)
+    finally:
+        cov.switch_context("")
+
+
+def pytest_runtest_logreport(report):
+    directory = Path(os.environ["RETIRE_REPORTS"])
+    with (directory / f"{os.getpid()}.jsonl").open("a", encoding="utf-8") as stream:
+        row = [report.nodeid, report.when, report.outcome, report.duration, list(report.keywords)]
+        stream.write(json.dumps(row) + "\n")
