@@ -3,20 +3,22 @@
 
 """Read case-by-case line footprints and join complete mutation shards for retirement review."""
 
+import argparse
 import hashlib
 import json
 import sqlite3
 from collections import defaultdict
+from contextlib import closing
 from pathlib import Path
 
-from scripts.retirement.matrix import passing
+from scripts.retirement.matrix import passing, signature
 from scripts.retirement.selection import spare_set
 
 
 def footprint_ids(directory):
     """A stable digest of the exact (source path, line set) pairs each case ran."""
     root = json.loads((directory / "baseline.json").read_text(encoding="utf-8"))["root"]
-    with sqlite3.connect(directory / "footprints.sqlite") as db:
+    with closing(sqlite3.connect(directory / "footprints.sqlite")) as db:
         contexts = dict(db.execute("select id, context from context"))
         files = db.execute("select id, path from file order by path").fetchall()
         digest = {}
@@ -52,7 +54,7 @@ def catches_from(shards, count, signature):
     completed = set()
     catches = defaultdict(set)
     for shard in shards:
-        with sqlite3.connect(shard) as db:
+        with closing(sqlite3.connect(shard)) as db:
             if db.execute("select signature from identity").fetchall() != [(signature,)]:
                 raise ValueError("mutation shards use different inputs")
             for index, encoded in db.execute("select id,evidence from trials"):
@@ -72,7 +74,30 @@ def select(directory, shards, manifest, signature, reviewed, issue_linked):
     if json.loads((directory / "baseline.json").read_text(encoding="utf-8"))["exit"]:
         raise ValueError("the unmodified suite must pass before proposing retirements")
     passed, seconds, protected = cases_and_costs(directory)
-    paths = footprint_ids(directory)
-    catches = catches_from(shards, len(manifest["mutants"]), signature)
+    paths = {case: footprint for case, footprint in footprint_ids(directory).items() if case in passed}
+    count = sum(file["breaks"] for file in manifest["files"].values())
+    if count != len(manifest["mutants"]):
+        raise ValueError("mutation inventory is incomplete")
+    catches = catches_from(shards, count, signature)
     eligible = (set(reviewed) & passed & paths.keys()) - protected
     return spare_set(paths, catches, eligible, set(issue_linked), seconds)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("inventory", type=Path)
+    parser.add_argument("baseline", type=Path)
+    parser.add_argument("review", type=Path, help="JSON with reviewed eligible node IDs and issue_linked IDs")
+    parser.add_argument("shards", type=Path, nargs="+")
+    parser.add_argument("--full-suite", action="store_true")
+    args = parser.parse_args()
+    review = json.loads(args.review.read_text(encoding="utf-8"))
+    manifest = json.loads(args.inventory.read_text(encoding="utf-8"))
+    key = signature(args) + ("-full" if args.full_suite else "-cover")
+    witnesses = select(args.baseline, args.shards, manifest, key,
+                       review["eligible"], review["issue_linked"])
+    print(json.dumps(witnesses, indent=2, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()

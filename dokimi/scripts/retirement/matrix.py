@@ -4,6 +4,7 @@
 """Run all indexed edits in a private clone. Resume completed rows with the same evidence."""
 
 import argparse
+import copy
 import hashlib
 import json
 import os
@@ -12,7 +13,10 @@ import subprocess
 import sys
 import tempfile
 import time
+import threading
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
 
 import coverage
@@ -22,6 +26,7 @@ from scripts.retirement.source import inputs
 
 SEED = "8171"
 PLUGIN = Path(__file__).parent.resolve()
+OUTPUT_LOCK = threading.Lock()
 
 
 def passing(phases):
@@ -95,13 +100,17 @@ def trial(work, scratch, row, cases, timeout):
 
 def checkpoint(path, signature):
     db = sqlite3.connect(path)
-    with db:
-        db.execute("CREATE TABLE IF NOT EXISTS identity (signature TEXT PRIMARY KEY)")
-        db.execute("CREATE TABLE IF NOT EXISTS trials (id INTEGER PRIMARY KEY, evidence TEXT NOT NULL)")
-        old = db.execute("SELECT signature FROM identity").fetchall()
-        if old and old != [(signature,)]:
-            raise ValueError("checkpoint belongs to different code, tests, interpreter or coverage")
-        db.execute("INSERT OR IGNORE INTO identity VALUES (?)", (signature,))
+    try:
+        with db:
+            db.execute("CREATE TABLE IF NOT EXISTS identity (signature TEXT PRIMARY KEY)")
+            db.execute("CREATE TABLE IF NOT EXISTS trials (id INTEGER PRIMARY KEY, evidence TEXT NOT NULL)")
+            old = db.execute("SELECT signature FROM identity").fetchall()
+            if old and old != [(signature,)]:
+                raise ValueError("checkpoint belongs to different code, tests, interpreter or coverage")
+            db.execute("INSERT OR IGNORE INTO identity VALUES (?)", (signature,))
+    except (sqlite3.Error, ValueError):
+        db.close()
+        raise
     return db
 
 
@@ -117,6 +126,15 @@ def signature(args):
     return sha.hexdigest()
 
 
+def ordered_edits(edits):
+    # Keep a module together for coverage queries. Start with a mix of modules across the shards.
+    groups = defaultdict(list)
+    for index, row in enumerate(edits):
+        groups[row["path"]].append((index, row))
+    for path in sorted(groups, key=lambda p: hashlib.sha256(p.encode()).digest()):
+        yield from groups[path]
+
+
 def scan(args, db, key, work, scratch):
     manifest = json.loads(args.inventory.read_text(encoding="utf-8"))
     passed = baseline_cases(args.baseline / "phases")
@@ -127,12 +145,13 @@ def scan(args, db, key, work, scratch):
         raise ValueError("baseline inputs or interpreter differ from the private clone")
     original_root = Path(metadata["root"])
     measured = set(data.measured_files())
-    if str(original_root / "dokimi/cli.py") not in measured:
+    if not any(str(original_root / path) in measured for path in manifest["files"]):
         raise ValueError("coverage does not match the specified source root")
-    done = {row[0] for row in db.execute("SELECT id FROM trials")}
+    done = {index for index, evidence in db.execute("SELECT id, evidence FROM trials")
+            if not args.retry_inconclusive or json.loads(evidence)["status"] == "complete"}
     last = None
     started = time.monotonic()
-    for index, row in enumerate(manifest["mutants"]):
+    for index, row in ordered_edits(manifest["mutants"]):
         if index in done or index % args.shards != args.shard:
             continue
         path = row["path"]
@@ -147,8 +166,9 @@ def scan(args, db, key, work, scratch):
         result.update(index=index, seconds=round(time.monotonic() - begin, 3), selected=len(cases or passed))
         encoded = json.dumps(result, separators=(",", ":"))
         with db:
-            db.execute("INSERT INTO trials VALUES (?,?)", (index, encoded))
-        print(f"RETIRE_ROW {key} {encoded}", flush=True)
+            db.execute("INSERT OR REPLACE INTO trials VALUES (?,?)", (index, encoded))
+        with OUTPUT_LOCK:
+            print(f"RETIRE_ROW {key} {encoded}", flush=True)
         if args.seconds and time.monotonic() - started >= args.seconds:
             break
 
@@ -160,23 +180,36 @@ def main():
     parser.add_argument("checkpoint", type=Path)
     parser.add_argument("--shard", type=int, default=0)
     parser.add_argument("--shards", type=int, default=1)
+    parser.add_argument("--workers", type=int, default=1, help="independent private clones inside this shard")
     parser.add_argument("--seconds", type=float, help="finish the current row then checkpoint")
     parser.add_argument("--timeout", type=float, default=1800)
-    parser.add_argument("--full-suite", action="store_true")
+    parser.add_argument("--full-suite", action="store_true", help="run every passing baseline case for each break")
+    parser.add_argument("--retry-inconclusive", action="store_true", help="repeat unresolved trials when resuming")
     parser.add_argument("--resume-log", type=Path, help="recover rows streamed before a launcher interruption")
     args = parser.parse_args()
     if not 0 <= args.shard < args.shards:
         parser.error("--shard is zero-based and must be less than --shards")
+    if args.workers < 1:
+        parser.error("--workers must be positive")
     key = signature(args) + ("-full" if args.full_suite else "-cover")
-    db = checkpoint(args.checkpoint, key)
-    if args.resume_log:
-        recover(db, key, args.resume_log)
-    with tempfile.TemporaryDirectory(prefix="retire-trial-") as tmp:
+    with closing(checkpoint(args.checkpoint, key)) as db:
+        if args.resume_log:
+            recover(db, key, args.resume_log)
+    with ThreadPoolExecutor(max_workers=args.workers) as pool:
+        jobs = [pool.submit(worker, args, key, n) for n in range(args.workers)]
+        for job in jobs:
+            job.result()
+
+
+def worker(args, key, number):
+    args = copy.copy(args)
+    args.shard += number * args.shards
+    args.shards *= args.workers
+    with closing(sqlite3.connect(args.checkpoint)) as db, tempfile.TemporaryDirectory(prefix="retire-trial-") as tmp:
         work = Path(tmp) / "source"
         subprocess.run(["git", "clone", "-q", "--local", str(mc.REPO), str(work)], check=True)
         subprocess.run(["git", "checkout", "-q", "--detach", "HEAD"], cwd=work, check=True)
         scan(args, db, key, work, Path(tmp))
-    db.close()
 
 
 def recover(db, key, log):

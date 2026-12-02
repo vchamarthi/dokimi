@@ -20,7 +20,10 @@ def pytest_collection_modifyitems(config, items):
 
 
 def pytest_runtest_logreport(report):
-    _reports.setdefault(report.nodeid, {})[report.when] = report.outcome
+    outcome = report.outcome
+    if report.failed and "Failed: Timeout (" in str(report.longrepr):
+        outcome = "timeout"
+    _reports.setdefault(report.nodeid, {})[report.when] = outcome
 
 
 def pytest_sessionfinish(session, exitstatus):
