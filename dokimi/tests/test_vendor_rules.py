@@ -227,3 +227,15 @@ def test_vendor_skill_metadata_is_checked_at_its_own_discovery_path(tmp_path, ve
     assert row["suggestions"] == ["Set description to a nonempty string."]
     assert row["source"] == packs()[vendor]["sources"][next(
         rule["source"] for rule in packs()[vendor]["rules"] if rule["id"] == "skill")]["url"]
+
+
+def test_refresh_shows_a_changed_field_row_even_when_headings_and_rule_quotes_stay_the_same():
+    pack = packs()["claude-code"]
+    pages = {s["url"]: "\n".join(s["passages"]) for s in pack["sources"].values()}
+    url = pack["sources"]["skills"]["url"]
+    pages[url] = pages[url].replace("Accepts `bash` (default) or `powershell`.",
+                                    "Defaults to PowerShell on Windows without Git Bash.")
+    patch, notes = propose("claude-code", pack, DAY, pages.__getitem__)
+    assert any(line.startswith("+") and "PowerShell on Windows without Git Bash" in line
+               for line in patch.splitlines())
+    assert f"changed section: {url}" in notes

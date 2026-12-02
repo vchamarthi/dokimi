@@ -34,7 +34,8 @@ sources:
   codskill:
     url: https://developers.openai.com/codex/skills.md
     format: text
-    selector: The\ `SKILL\.md`\ file\ mu|^#{1,3} .*?(?:skill|rule|instruction|manifest|format|discovery|frontmatter|guideline|memory|precedence)
+    selector: The\ `SKILL\.md`\ file\ mu|^#{1,3} .*?(?:skill|rule|instruction|manifest|format|discovery|frontmatter|guideline|memory|precedence)|^\|
+      `[\w.-]+` \|
     sha256: 1159352fa0ac17ad9f02d643f772c43df89b8cfafbb6242d153f3fe374b172ac
     passages:
     - '# Build skills'
@@ -43,6 +44,22 @@ sources:
     - '## How ChatGPT and Codex use skills'
     - '## Create a skill'
     - '## Where Codex loads local skills'
+    - '| `REPO` | `$CWD/.agents/skills` <br /> Current working directory: where you launch Codex. | If you''re in
+      a repository or code environment, teams can check in skills relevant to a working folder. For example, skills
+      only relevant to a microservice or a module. |'
+    - '| `REPO` | `$CWD/../.agents/skills` <br /> A folder above CWD when you launch Codex inside a Git repository.
+      | If you''re in a repository with nested folders, organizations can check in skills relevant to a shared area
+      in a parent folder. |'
+    - '| `REPO` | `$REPO_ROOT/.agents/skills` <br /> The topmost root folder when you launch Codex inside a Git
+      repository. | If you''re in a repository with nested folders, organizations can check in skills relevant to
+      everyone using the repository. These serve as root skills available to any subfolder in the repository. |'
+    - '| `USER` | `$HOME/.agents/skills` <br /> Any skills checked into the user''s personal folder. | Use to curate
+      skills relevant to a user that apply to any repository the user may work in. |'
+    - '| `ADMIN` | `/etc/codex/skills` <br /> Any skills checked into the machine or container in a shared, system
+      location. | Use for SDK scripts, automation, and for checking in default admin skills available to each user
+      on the machine. |'
+    - '| `SYSTEM` | Bundled with Codex by OpenAI. | Includes `skill-creator` and `skill-installer`. Enabled by default.
+      |'
     - '## Distribute skills with plugins'
     - '## Install curated skills for local use'
     - '## Enable or disable local Codex skills'

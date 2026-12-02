@@ -50,12 +50,28 @@ sources:
   prompt:
     url: https://raw.githubusercontent.com/microsoft/vscode-docs/main/docs/agent-customization/prompt-files.md
     format: text
-    selector: Prompt\ files\ are\ Markd|^#{1,3} .*?(?:skill|rule|instruction|manifest|format|discovery|frontmatter|guideline|memory|precedence)
+    selector: Prompt\ files\ are\ Markd|^#{1,3} .*?(?:skill|rule|instruction|manifest|format|discovery|frontmatter|guideline|memory|precedence)|^\|
+      `[\w.-]+` \|
     sha256: ca603b43e0d87754a8f795de6fe3bd600686a288f3539c40ad9c01643681de2c
     passages:
     - '### File format'
     - 'Prompt files are Markdown files with the `.prompt.md` extension. The optional YAML frontmatter header configures
       the prompt''s behavior:'
+    - '| `description` | No | A short description of the prompt. |'
+    - '| `name` | No | The name of the prompt, used after typing `/` in chat. If not specified, the file name is
+      used. |'
+    - '| `argument-hint` | No | Hint text shown in the chat input field to guide users on how to interact with the
+      prompt. |'
+    - '| `agent` | No | The agent used for running the prompt: `ask`, `agent`, `plan`, or the name of a [custom
+      agent](/docs/agent-customization/custom-agents.md). By default, the current agent is used. If tools are specified,
+      the default agent is `agent`. |'
+    - '| `model` | No | The language model used when running the prompt. If not specified, the currently selected
+      model in model picker is used. |'
+    - '| `tools` | No | A list of tool names that are available for this Local harness `feature(local-harness)`
+      prompt. Can include built-in tools, MCP tools, or tools contributed by extensions. To include all tools of
+      an MCP server, use the `<server name>/*` format. Existing tool-set references are deprecated; see [Replace
+      tool sets](/docs/agent-customization/migrate-customizations.md#replace-tool-sets).<br/>Learn more about [tools
+      with agents](/docs/agents/run/tools.md). |'
   ghskill:
     url: https://raw.githubusercontent.com/github/docs/main/content/copilot/concepts/customizations/agent-skills.md
     format: text

@@ -10,7 +10,7 @@ sources:
     url: https://docs.devin.ai/desktop/devin-local/customizations.md
     format: text
     selector: an\ `AGENTS\.md`\ in\ a\ su|the\ legacy\ `\.windsurf/|^#{1,3} .*?(?:skill|rule|instruction|manifest|format|discovery|frontmatter|guideline|memory|precedence)|whose
-      YAML frontmatter names and describes
+      YAML frontmatter names and describes|^\| `[\w.-]+` \|
     sha256: 4dcf394ab0385f6fedc94359406adff9b262e3664a3f22758405ec251922c123
     passages:
     - '## Rules'
@@ -19,6 +19,10 @@ sources:
       read as always-on rules. The agent reads them at the workspace root and in each directory between the workspace
       root and the directory it is working in, so an `AGENTS.md` in a subdirectory gives directory-specific guidance.'
     - '### Rule files'
+    - '| `always_on` | Every session |'
+    - '| `glob` | When the agent works with files matching `globs` |'
+    - '| `model_decision` | When the agent decides the rule''s description is relevant |'
+    - '| `manual` | Only when you invoke it |'
     - The legacy `.windsurf/rules/*.md`, `.windsurf/global_rules.md`, and `.windsurfrules` files are imported by
       default. Rule files in both `.devin/rules/` and `.windsurf/rules/` load; when both `global_rules.md` files
       exist, only `.devin/global_rules.md` loads. See [rules and AGENTS.md](https://docs.devin.ai/cli/extensibility/rules.md)

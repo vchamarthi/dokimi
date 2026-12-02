@@ -44,7 +44,7 @@ sources:
     url: https://cursor.com/docs/skills.md
     format: text
     selector: '`\.agents/skills/`\ and\ |^#{1,3} .*?(?:skill|rule|instruction|manifest|format|discovery|frontmatter|guideline|memory|precedence)|^\|
-      `(?:name|description)` \| Yes'
+      `(?:name|description)` \| Yes|^\| `[\w.-]+` \|'
     sha256: d831765f59895d6d47a251ba2f369b74c6d9843cd9e7df484631fcfde500ce73
     passages:
     - '# Agent skills'
@@ -64,6 +64,15 @@ sources:
       name. |'
     - '| `description` | Yes | Describes what the skill does and when to use it. Used by the agent to determine
       relevance. |'
+    - '| `paths` | No | Glob patterns that scope the skill to matching files. Accepts a comma-separated string or
+      a list. When set, the skill is only surfaced when the agent works with files that match. |'
+    - '| `disable-model-invocation` | No | When `true`, the skill is only included when explicitly invoked via `/skill-name`.
+      The agent will not automatically apply it based on context. |'
+    - '| `icon` | No | Icon shown on the badge when the skill is used as a [Custom Mode](/build/agents-window/agent/prompting#custom-modes).
+      Defaults to a lightning icon. |'
+    - '| `color` | No | Badge color when the skill is used as a Custom Mode. One of `default`, `green`, `cyan`,
+      `blue`, `purple`, `magenta`, `orange`, `yellow`, `red`, or `brand`. |'
+    - '| `metadata` | No | Arbitrary key-value mapping for additional metadata. |'
     - '## Scoping a skill to specific files'
     - '## Using a skill as a custom mode'
     - '## Including scripts in skills'
