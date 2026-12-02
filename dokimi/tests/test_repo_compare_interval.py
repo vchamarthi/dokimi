@@ -111,6 +111,17 @@ def test_the_row_p_places_zero_where_large_deltas_round_p_at_zero_apart():
     assert row["p"] == 0.0625 and row["delta"]["lo"] == 0.0 and row["interval_p_disagree"] is False
 
 
+@pytest.mark.parametrize("size", [7, 17], ids=["enumerated", "resampled"])
+def test_a_shift_smaller_than_one_float_step_still_separates_tied_sign_patterns(size):
+    """repo-evaluation-contract.md defines the interval by the test on the deltas minus each shift."""
+    signs = [1, -1, 2] + [1] * (size - 3)
+    test = ShiftTest([factor * 2.0**35 for factor in signs], seed=3)
+    for direction in (-1, 1):
+        # Both scales cross the same tied sums. The smaller integers give a directly representable control.
+        shifted = [float(factor * 1024 - direction) for factor in signs]
+        assert test.p(direction * 1e-7) == sign_flip_p(shifted, seed=3, exact=True)
+
+
 def test_the_interval_excludes_zero_exactly_when_p_is_below_005():
     rng = random.Random(2)
     shapes = [(n, rng.randint(0, n)) for n in rng.choices(range(1, 17), k=150)]
