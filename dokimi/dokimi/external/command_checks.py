@@ -284,13 +284,14 @@ def _words(rest: str, value_options: frozenset[str]) -> list[str]:
 def _unpinned_pip(rest: str) -> list[str]:
     names = []
     for word in _words(rest, PIP_VALUE_OPTIONS):
+        word = word.rstrip('\'")').lower()
         if not word or word[0] in "-./~$<{[" or any(c in word for c in "/:"):
             continue  # a flag, a path, a URL or a git+ source
-        if word.lower().endswith(NON_PACKAGE_SUFFIXES):
-            continue  # a requirements file or an archive
+        if word.endswith(NON_PACKAGE_SUFFIXES) or word.startswith(("git+", "hg+", "svn+", "bzr+")):
+            continue  # a local archive in a quoted example, a requirements file or a VCS source
         match = PIP_NAME.fullmatch(word)
         if match and not match.group(3).startswith("=") and not PIP_VERSION.match(match.group(3)):
-            names.append(match.group(1).lower())
+            names.append(match.group(1))
     return names
 
 

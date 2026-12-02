@@ -48,3 +48,11 @@ def test_python_print_keyword_is_not_a_pip_requirement():
     text = 'print("Install with: pip install httpx -r requirements.txt", file=sys.stderr)'
     found = [msg for code, msg in _findings_in([("helper.py", text)]) if code == "install-unpinned"]
     assert len(found) == 1 and "1 install" in found[0] and "pip httpx" in found[0]
+
+
+def test_local_wheel_and_abbreviated_vcs_source_are_not_package_names():
+    """external-content.md excludes local artifacts and VCS references from unpinned package counts."""
+    text = ('```python\nsubprocess.run(shlex.split("pip install example-1.2-py3-none-any.whl"), check=True)\n```\n'
+            'Compare `pip install git+…` with `pip install requests`.\n')
+    found = [msg for code, msg in _findings_in([("SKILL.md", text)]) if code == "install-unpinned"]
+    assert len(found) == 1 and found[0].startswith("1 install name no version (pip requests)")

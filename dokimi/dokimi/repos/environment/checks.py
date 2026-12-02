@@ -24,6 +24,7 @@ from dokimi.repos.l0.core import Scan
 from dokimi.repos.project_markers import MAKEFILE_NAMES, PROJECT_MARKERS, PYTHON_PROJECT_MARKERS
 
 from .files import is_generated
+from .workflow_tests import test_runners
 
 KINDS = ("build", "test", "lint", "typecheck")
 _INSPECT_PROJECT_MARKERS = PROJECT_MARKERS | {"tsconfig.json"}
@@ -279,5 +280,8 @@ def detect_checks(scan: Scan) -> list[Check]:
     # these read the whole tree: one build graph, wherever its files are
     found += _cmake(scan) + _bazel(scan) + _gradle(scan) + _maven(scan) + _dotnet(scan) + _autotools(scan)
     found += _pre_commit(scan)
+    if not any(check.kind == "test" for check in found):
+        found.extend(Check(ecosystem, "test", "declared", workflow, name, directory)
+                     for ecosystem, workflow, name, directory in test_runners(scan))
     return sorted(dict.fromkeys(found), key=lambda c: (c.directory != ".", c.directory, ECOSYSTEMS.index(c.ecosystem),
                                                         KINDS.index(c.kind), c.evidence, c.name or ""))
