@@ -207,3 +207,13 @@ def test_default_cli_scans_a_vendor_only_repository(tmp_path, capsys):
     row = result["vendor_rules"]["files"][0]
     assert "Set fileMatchPattern to a nonempty string." in row["suggestions"]
     assert row["source"] == "https://kiro.dev/docs/steering/"
+
+
+def test_activation_values_follow_the_matching_vendor(tmp_path):
+    result = scan(tmp_path, {".windsurf/rules/good.md": "---\ntrigger: glob\n---",
+                             ".windsurf/rules/bad.md": "---\ntrigger: fileMatch\n---",
+                             ".kiro/steering/kiro.md": "---\ninclusion: glob\n---"})
+    messages = {row["path"]: row["suggestions"] for row in result["files"]}
+    assert messages[".windsurf/rules/good.md"] == []
+    assert "always_on, manual, model_decision, agent, glob" in messages[".windsurf/rules/bad.md"][0]
+    assert "always, manual, fileMatch, auto" in messages[".kiro/steering/kiro.md"][0]

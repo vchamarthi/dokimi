@@ -50,7 +50,8 @@ sources:
   cskill:
     url: https://raw.githubusercontent.com/cline/cline/main/docs/customization/skills.mdx
     format: text
-    selector: '`name`\ must\ exactly\ ma|^- `description`|^#{1,3} .*?(?:skill|rule|instruction|manifest|format|discovery|frontmatter|guideline|memory|precedence)'
+    selector: '`name`\ must\ exactly\ ma|^- `description`|^#{1,3} .*?(?:skill|rule|instruction|manifest|format|discovery|frontmatter|guideline|memory|precedence)|^-
+      `\.(?:cline|clinerules|claude)/skills/'
     sha256: 4a40ebe1bba7c3c7b4f319e46e840e4c7f54ed4421d320695c77269f525bdc5f
     passages:
     - '## How Skills Work'
@@ -64,6 +65,9 @@ sources:
     - '## Writing Your SKILL.md'
     - '### Keeping Skills Focused'
     - '## Where Skills Live'
+    - '- `.cline/skills/` (recommended)'
+    - '- `.clinerules/skills/`'
+    - '- `.claude/skills/`'
     - '## Example: Data Analysis Skill'
 rules:
 - id: agents
@@ -108,7 +112,7 @@ rules:
   verified: '2026-12-02'
   applies_to: Cline VS Code, CLI and Desktop per the capability documented · docs 6354d209c8e5
 - id: skill
-  pattern: \.(?:cline|clinerules)/skills/[^/]+/SKILL\.md
+  pattern: \.(?:cline|clinerules|claude)/skills/[^/]+/SKILL\.md
   scope: capability
   activation: on-demand
   source: cskill

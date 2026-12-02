@@ -58,7 +58,7 @@ def _issues(rule: Rule, path: str, text: str, paths: set[str]) -> list[str]:
     if data.get("max_bytes") and len(text.encode()) > data["max_bytes"]:
         out.append(f"Reduce the file to {data['max_bytes']} bytes or fewer so it can load.")
 
-    if not (data.get("fields") or data.get("syntax")):
+    if not any(key in data for key in ("fields", "syntax", "choices")):
         return out
     try:
         meta, body = _metadata(data, text)
@@ -66,6 +66,8 @@ def _issues(rule: Rule, path: str, text: str, paths: set[str]) -> list[str]:
         return out + [f"Repair the metadata: {str(exc).splitlines()[0]}"]
     if data.get("syntax") == "frontmatter" and body == text.lstrip("\ufeff"):
         out.append("Add a complete YAML frontmatter block before the instructions.")
+    out.extend(f"Set {key} to one of {', '.join(choices)}." for key, choices in data.get("choices", {}).items()
+               if key in meta and meta[key] not in choices)
     out.extend(_field_issues(data, meta, rel))
     if data.get("max_body_lines") and len(body.splitlines()) > data["max_body_lines"]:
         out.append(f"Keep the skill body within {data['max_body_lines']} lines.")

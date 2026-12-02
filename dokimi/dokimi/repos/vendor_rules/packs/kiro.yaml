@@ -9,14 +9,21 @@ sources:
   kiro:
     url: https://kiro.dev/docs/steering/
     format: html
-    selector: AGENTS\.md\ files\ are\ al|fileMatchPattern
+    selector: AGENTS\.md\ files\ are\ al|fileMatchPattern|Kiro CLI V3 supports all four inclusion modes|inclusion:\s*(?:always|auto|fileMatch|manual)
     sha256: 03f928279506dd31e1c53822f244f34efd6079202b297e2f4515d6cf7a3c024e
     passages:
     - AGENTS.md files are also discovered in subdirectories throughout your workspace. This lets you place an AGENTS.md
       next to the code it describes — for example, one in services/api/ and another in packages/ui/ — and each is
       loaded as steering context alongside your other steering files.
+    - 'inclusion: always'
+    - 'inclusion: fileMatch'
     - 'fileMatchPattern: "components/**/*.tsx"'
     - 'fileMatchPattern: ["**/*.ts", "**/*.tsx", "**/tsconfig.*.json"]'
+    - 'inclusion: manual'
+    - 'inclusion: auto'
+    - 'Kiro CLI V3 supports all four inclusion modes: always, fileMatch, manual, and auto. In V1/V2, files marked
+      always load automatically. Files marked fileMatch or manual are excluded from automatic loading, and those
+      engines do not provide V3''s complete matching and activation behavior.'
   kskill:
     url: https://kiro.dev/docs/skills/
     format: html
@@ -50,6 +57,12 @@ rules:
   - fileMatchPattern
   list_fields:
   - fileMatchPattern
+  choices:
+    inclusion:
+    - always
+    - manual
+    - fileMatch
+    - auto
 - id: skill
   pattern: \.(?:kiro|agents)/skills/[^/]+/SKILL\.md
   scope: capability
