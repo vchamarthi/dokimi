@@ -18,7 +18,6 @@ from typing import Optional
 from urllib.parse import unquote
 
 from dokimi.code_spans import CodeSpan, iter_code_spans, replace_code_spans
-from dokimi.repos.l0.markdown import split as split_markdown
 
 
 def code_spans(text: str) -> Iterator[CodeSpan]:
@@ -58,10 +57,6 @@ _SHORT_REFERENCE_RE = re.compile(r"(?<!\])\[([^\[\]]+)\](?:\[\])?")
 _FULL_REFERENCE_RE = re.compile(r"\[([^\[\]]+)\]")
 _LINK_END_RE = re.compile(rf"{_TARGET_TITLE}\s*\)")
 LINK_PAREN_DEPTH_MAX = 32
-# A reference label alone on its line: its destination may be on the next line.
-_LABEL_ONLY_RE = re.compile(r"^ {0,3}\[(?!\^)[^\]]+\]:[ \t]*$")
-# A line that starts a reference definition (its target is read by the splitter, not _inline_destinations).
-_DEFINITION_START_RE = re.compile(r"^ {0,3}\[(?!\^)[^\]]+\]:")
 # Blocks that end a paragraph: a list item and an ATX heading (see _paragraphs).
 _LIST_ITEM_RE = re.compile(r"^[ \t]*(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)")
 _HEADING_RE = re.compile(r"^ {0,3}#{1,6}(?:[ \t]|$)")
@@ -274,21 +269,6 @@ def _inline_destinations(text: str) -> list[str]:
     return found
 
 
-def _join_label_lines(lines: list[str]) -> list[str]:
-    """``lines`` with each reference label alone on its line joined to the line after it, so that a
-    definition whose destination is on the next line reads as one line for the splitter."""
-    out: list[str] = []
-    i = 0
-    while i < len(lines):
-        if _LABEL_ONLY_RE.match(lines[i]) and i + 1 < len(lines):
-            out.append(f"{lines[i]} {lines[i + 1]}")
-            i += 2
-        else:
-            out.append(lines[i])
-            i += 1
-    return out
-
-
 def is_uri(text: str) -> bool:
     """Whether a link destination, already decoded (``<>`` off, escapes, ``#``, ``?`` and ``%`` read), is a URL or
     another URI (``https:``, ``mailto:``, ``tel:``, ``x:``), not a file. A dotted scheme with a line or symbol after
@@ -350,11 +330,12 @@ def _label_key(paragraph: str, m: re.Match[str]) -> str:
     return " ".join(paragraph[m.start(1) : m.end(1)].casefold().split())
 
 
-def _reference_definitions(paragraph: str, masked: str, found: dict[str, bool]) -> None:
+def _reference_definitions(paragraph: str, masked: str, found: dict[str, bool]) -> list[str]:
     """Add to ``found`` the reference definitions of ``paragraph``, masked as ``masked``: label (:func:`_label_key`)
     -> whether the destination is a URL. A definition cannot interrupt a paragraph, so only those at its start
     count, one after the other. A thematic break starts a new block, so a definition may follow one after prose.
-    The first definition of a label decides, as in CommonMark."""
+    The first definition decides the label. Return all valid destinations for the file checks."""
+    targets = []
     pos, block_start = 0, True
     while pos < len(masked):
         if rule := _THEMATIC_BREAK_RE.match(masked, pos):  # a break (or a setext underline) ends the block before it
@@ -365,11 +346,15 @@ def _reference_definitions(paragraph: str, masked: str, found: dict[str, bool]) 
             and _balanced(m.group(2))
             and (key := _label_key(paragraph, m))  # a blank label is no definition: the line is prose
         ):
-            found.setdefault(key, _is_uri_destination(m.group(2)))
+            target = _unmask_brackets(m.group(2))
+            targets.append(target)
+            found.setdefault(key, _is_uri_destination(target))
             pos = m.end()
         else:
             eol = masked.find("\n", pos)
             pos, block_start = (len(masked) if eol == -1 else eol + 1), False
+
+    return targets
 
 
 def _is_image(masked: str, open_at: int) -> bool:
@@ -459,10 +444,7 @@ def link_pieces(lines: list[str]) -> tuple[list[str], list[str]]:
 
     A code span is matched by its run of backticks, across the lines of its paragraph, and its text is
     taken whole, except one in the label of a link with a URL destination (``[`examples/a.py`](https://...)``, or a reference to a definition with one),
-    which is the link's text. Its text and the escaped brackets are then blanked. Inline links are read from the
-    paragraph (parentheses up to 32 deep, a destination over lines), and reference definitions by the
-    markdown splitter of L0 (``dokimi.repos.l0.markdown.split``), line by line. The splitter's inline
-    reader is not used: it reads one level of parentheses and no escapes, so it would disagree with this one.
+    which is the link's text. Inline links and block-start reference definitions share the masked paragraphs.
     """
     targets: dict[str, None] = {}
     spans: dict[str, None] = {}
@@ -471,9 +453,8 @@ def link_pieces(lines: list[str]) -> tuple[list[str], list[str]]:
         _unlinked_brackets(replace_code_spans(p, lambda m: " " * len(m.group()), not_after="\\")) for p in paragraphs
     ]
     definitions: dict[str, bool] = {}
-    for paragraph, masked in zip(paragraphs, maskeds, strict=True):
-        _reference_definitions(paragraph, masked, definitions)
-    for paragraph, masked in zip(paragraphs, maskeds, strict=True):
+    block_targets = [_reference_definitions(p, m, definitions) for p, m in zip(paragraphs, maskeds, strict=True)]
+    for paragraph, masked, refs in zip(paragraphs, maskeds, block_targets, strict=True):
         labels = _merged(_external_labels(paragraph, masked, definitions))
         label_starts = [a for a, _ in labels]
         for m in code_spans(paragraph):
@@ -482,9 +463,5 @@ def link_pieces(lines: list[str]) -> tuple[list[str], list[str]]:
                 spans[text] = None
         for target in _inline_destinations(masked):
             targets[target] = None
-        for line in _join_label_lines(masked.split("\n")):
-            if not _DEFINITION_START_RE.match(line):
-                continue
-            for _, target, _ in split_markdown(line).links:  # the label stays masked: the splitter reads no escape in it
-                targets[_unmask_brackets(target)] = None
+        targets.update(dict.fromkeys(refs))
     return list(targets), list(spans)

@@ -2346,13 +2346,15 @@ The report keeps observations apart from findings:
   harness documents; which files a given harness version loads is measured by
   the reach probe (§7).
 - `checks`: ways to build, test, lint and type-check, per project root (the
-  root and every directory below it with a `package.json`, makefile,
+  root and every directory below it with a `package.json`, `tsconfig.json`, makefile,
   `pyproject.toml`, `setup.py`, `setup.cfg`, `Pipfile`, `go.mod` or `Cargo.toml`; Bazel, CMake,
   Gradle, Maven, .NET and Autotools are read tree-wide). `basis: declared`
   means the repository names it: a script, a make target, a config section,
   a pre-commit hook. `basis: toolchain` means the tool offers the command
   whether or not there is anything for it to run (`go test` beside a
-  `go.mod`): a place to start, not evidence of tests.
+  `go.mod`): a place to start, not evidence of tests. A `tsconfig.json`
+  identifies a TypeScript compiler project. Its toolchain record does not
+  verify the configuration, compiler installation or outcome.
 - `capabilities`: what the harness gets from the repository: MCP configs,
   Claude Code hooks of any type (`command`, `http`, `prompt`, `agent`) and
   plugins, settings commands (`statusLine`, `apiKeyHelper`),

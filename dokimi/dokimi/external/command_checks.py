@@ -235,6 +235,7 @@ def _code_text(text: str, markdown: bool) -> str:
 
 def _tokens(rest: str, value_options: frozenset[str]) -> list[str]:
     """The shell tokens of ``rest``, without an attached option value (``--target=build,``: its comma is the value's)."""
+    rest = re.sub(r"(?<!\S)<[A-Za-z][\w-]*>(?=/)", "__path__", rest)
     rest = re.sub(r"\\\r?\n", " ", rest)  # a continued line is the same command
     try:
         # punctuation_chars: an unquoted ``>`` or ``<`` is a token of its own, so ``numpy>install.log`` is
@@ -288,7 +289,7 @@ def _unpinned_pip(rest: str) -> list[str]:
         if word.lower().endswith(NON_PACKAGE_SUFFIXES):
             continue  # a requirements file or an archive
         match = PIP_NAME.fullmatch(word)
-        if match and not PIP_VERSION.match(match.group(3)):
+        if match and not match.group(3).startswith("=") and not PIP_VERSION.match(match.group(3)):
             names.append(match.group(1).lower())
     return names
 

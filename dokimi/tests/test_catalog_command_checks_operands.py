@@ -35,3 +35,16 @@ def test_a_command_written_as_a_json_key_is_still_read():
     """A JSON key is text of the file too, as it was before JSON strings were decoded."""
     found = _findings_in([("evals.json", '{"pip install requests": 1}')])
     assert any(code == "install-unpinned" and "pip requests" in msg for code, msg in found)
+
+
+
+def test_placeholder_prefix_does_not_install_a_package_named_after_the_directory():
+    text = "npm install --prefix <skill-dir>/scripts lodash"
+    found = [msg for code, msg in _findings_in([("SKILL.md", f"`{text}`")]) if code == "install-unpinned"]
+    assert len(found) == 1 and "1 install" in found[0] and "npm lodash" in found[0]
+
+
+def test_python_print_keyword_is_not_a_pip_requirement():
+    text = 'print("Install with: pip install httpx -r requirements.txt", file=sys.stderr)'
+    found = [msg for code, msg in _findings_in([("helper.py", text)]) if code == "install-unpinned"]
+    assert len(found) == 1 and "1 install" in found[0] and "pip httpx" in found[0]

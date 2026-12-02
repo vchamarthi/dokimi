@@ -19,6 +19,8 @@ import shlex
 from pathlib import Path
 from typing import Optional
 
+from dokimi.code_spans import CodeSpan, replace_code_spans
+
 from .paths import _exists, _in_checkout, _resolved
 
 SKILL_DIR_VAR = "${CLAUDE_SKILL_DIR}/"
@@ -37,6 +39,30 @@ PLACEHOLDER_PARTS = frozenset({"x", "xx", "xxx", "n/a", "na", "foo", "bar", "you
 PLACEHOLDER_FOLDERS = PLACEHOLDER_PARTS | {"example", "file", "filename", "name"}
 # A file the user makes for their own machine (``secrets.local.md``): the skill names it, the bundle never has it.
 USER_LOCAL_SUFFIX = ".local.md"
+
+# Only the immediately following path is an output or expressly absent. A later read of the same path is still checked.
+_NON_INPUT = re.compile(
+    r"\b(?:(?:does not|doesn't) (?:ship|include|bundle)|(?:writes?|emits?|generates?)(?: advisory)?|"
+    r"(?:write|save) (?:it |the result )?to)[ \t]+(?=`)", re.IGNORECASE,
+)
+_BARE_FILE = re.compile(r"(?:\./)?(?:" + "|".join(BUNDLE_DIRS) + r")/[\w./-]+\.\w+")
+
+
+def mask_non_input_paths(text: str) -> str:
+    """Blank a bare bundle path directly described as absent or as an output, keeping line numbers and Markdown delimiters."""
+    def mask_line(line: str) -> str:
+        starts = {m.end() for m in _NON_INPUT.finditer(line)}
+        if not starts:
+            return line
+
+        def mask(span: CodeSpan) -> str:
+            if span.start() in starts and _BARE_FILE.fullmatch(span.group(2)):
+                return span.group(1) + " " * len(span.group(2)) + span.group(1)
+            return span.group()
+
+        return replace_code_spans(line, mask, not_after="\\")
+
+    return "".join(mask_line(line) if "`" in line else line for line in text.splitlines(keepends=True))
 
 
 def _bundle_path(word: str, anchor: bool = True) -> Optional[str]:

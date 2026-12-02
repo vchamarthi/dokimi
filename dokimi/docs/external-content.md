@@ -29,6 +29,8 @@ checked (vendored and VCS directories such as `.git`, `node_modules` and `.venv`
 or task are not part of its digest). A catalog root that is itself a symlink is refused; a
 symlink in a parent directory is resolved once, and no link below the root is followed (with no `skills.yaml`, a linked directory beside a discovered skill or under `skills/` is an `unsafe-path` finding, not skipped; links elsewhere, such as `.claude/skills`, are ignored). No model, Docker, skill script, oracle or task verifier runs here.
 
+In JSON output, `data.evaluation_rows` preserves the name, path and evaluation state of each skill. The summary counts every path, including skills with the same name.
+
 Tasks are discovered on disk and assigned using their `metadata.skill` field.
 `evaluation/harbor/suites.json` is cross-checked: a task present on disk but absent
 from a suite remains visible with a warning; a missing declared implemented task,
@@ -119,7 +121,7 @@ Two checks, both `warn`:
   `replacement` are the vendor's, verbatim, or empty when it gives none. An entry also lists
   the vendor's alias of a listed ID (`claude-opus-4-0` for `claude-opus-4-20250514`), with
   the same status and date.
-  The check reads every mention of a listed ID as a use of it. A line that documents a
+  The check reads mentions of a listed ID, including strings and comments. In JavaScript and TypeScript it skips uses of a declared variable with the same name. A line that documents a
   retirement (a row of a retired-models table) or shows the old side of a migration
   (`# Before`, `# Old`) is reported too, since a heading or comment label is a guess and
   would hide a real call placed under it. The advice is conditional (`if this text calls the
@@ -133,7 +135,7 @@ Two checks, both `warn`:
   filler (U+034F, U+180E, U+115F, U+1160, U+3164, U+FFA0, U+2800). A variation selector (U+FE00 to U+FE0F,
   U+E0100 to U+E01EF) is reported at the start of the text, after another selector, or after an ASCII
   character other than a keycap base (`#`, `*`, `0` to `9`), or after a non-ASCII character that is not a symbol
-  or an ideograph (a letter, a no-break space); after an emoji, a symbol or an ideograph it is not. U+034F is not reported beside a non-ASCII letter or mark, U+115F and U+1160 beside Hangul (jamo, compatibility and Extended-A/B jamo, syllables,
+  or an ideograph. The five non-ASCII emoji bases outside the symbol categories (‼, ⁉, ℹ, 〰, 〽) also accept the standard text and emoji presentation selectors U+FE0E and U+FE0F. U+034F is not reported beside a non-ASCII letter or mark, U+115F and U+1160 beside Hangul (jamo, compatibility and Extended-A/B jamo, syllables,
   halfwidth), and U+2800 beside Braille. When a line holds more than three of the exempt U+034F, U+115F and U+1160, all of them on that line are reported (U+2800 is not counted). Each is reported with its line and codepoint; five
   per file are listed. A zero-width joiner (U+200C, U+200D) is not reported next to an emoji
   or symbol (U+2600 to U+27BF, U+1F000 to U+1FAFF) or in Arabic and Indic script, where it is correct.
@@ -301,8 +303,8 @@ Folders, flat names, placeholders (`scripts/<name>.py`),
 user-local `*.local.md` files (`references/secrets.local.md`, which the user keeps out of git)
 and repo-root paths such as `src/app.py` are not checked, and
 neither are code fences. A file name with a space is read only when it is quoted or its space is escaped
-(`'scripts/my run.py'`, `scripts/my\ run.py`). Only `/` separators are read: a backslash path such as `scripts\run.py` is not checked. Paths joined by `,` or `;` with no space are read one by one when the next one is under a bundle folder (`scripts/a.py,scripts/b.py`); other commas, and an escaped `\,`, stay in the name. Some hits are files the skill tells the agent to
-create; `--ignore path-missing` leaves the code out. A link, or a `../` code span,
+(`'scripts/my run.py'`, `scripts/my\ run.py`). Only `/` separators are read: a backslash path such as `scripts\run.py` is not checked. Paths joined by `,` or `;` with no space are read one by one when the next one is under a bundle folder (`scripts/a.py,scripts/b.py`); other commas, and an escaped `\,`, stay in the name. A bare path directly described as an output or explicitly absent from the bundle is skipped.
+Other descriptions of files the agent creates may still be flagged; `--ignore path-missing` leaves the code out. A link, or a `../` code span,
 that reaches a file outside the skill directory is a `warn`
 (`link-escapes-skill`, `path-escapes-skill`), since it breaks when the skill is
 installed alone. An `allowed-tools` that grants `Bash` for every command (`Bash`
@@ -321,6 +323,7 @@ directory name and description but different `SKILL.md` text are a `warn` on bot
 `.ts`, `.md`, `.txt` and similar) that neither `SKILL.md` nor a document it names ever names, by
 path, file name or folder, is counted in one `warn` per skill (`bundle-file-unreferenced`): no document
 names it. Only a link to the skill root in `SKILL.md` (`./`, or `${CLAUDE_SKILL_DIR}/`) names every file; a link to the root from any other document names only its target. Data, images, licence, readme, changelog and `AGENTS.md`-style files, a root translation of `SKILL.md` (`SKILL.ru.md`, `SKILL.zh-CN.md`),
+root publication paperwork (`skill-card.md` and a `BENCHMARK.md` with a report, results, metadata or summary heading for evaluation or benchmarking),
 `_`-prefixed helpers, tests and `evals/` folders, hidden and vendored folders, and nested skills are
 not counted, nor is a skill at the root of the scanned checkout. The check then gives no count and no `warn`; it gives a
 `note` (`bundle-file-unchecked`) that says why, when the search cannot see every name: a bundle over 2000 files, more than 50 named

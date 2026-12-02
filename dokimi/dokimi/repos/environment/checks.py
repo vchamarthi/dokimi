@@ -26,6 +26,7 @@ from dokimi.repos.project_markers import MAKEFILE_NAMES, PROJECT_MARKERS, PYTHON
 from .files import is_generated
 
 KINDS = ("build", "test", "lint", "typecheck")
+_INSPECT_PROJECT_MARKERS = PROJECT_MARKERS | {"tsconfig.json"}
 
 _NODE_LINT_NAME = re.compile(r"(^|[:/_-])lints?([:/_-]|$)", re.I)
 _NODE_LINT_TOOL = re.compile(r"\b(?:eslint|prettier|xo|biome|standard|tslint|oxlint|rome)\b(?!-)")
@@ -258,7 +259,7 @@ def project_roots(scan: Scan) -> list[str]:
     """The root and every directory below it with a project manifest, outside generated and test trees."""
     roots = {"."}
     for f in scan.files:
-        if posixpath.basename(f) in PROJECT_MARKERS and "/" in f and not is_generated(f) and not _TEST_DIR.search(f):
+        if posixpath.basename(f) in _INSPECT_PROJECT_MARKERS and "/" in f and not is_generated(f) and not _TEST_DIR.search(f):
             roots.add(posixpath.dirname(f))
     return sorted(roots, key=lambda r: (r != ".", r))
 
@@ -271,6 +272,7 @@ def detect_checks(scan: Scan) -> list[Check]:
     scan.preload([_at(r, m) for r in roots for m in sorted(PROJECT_MARKERS)])
     for root in roots:
         found += (_node(scan, root) + _make(scan, root)
+                  + _toolchain(scan, root, "node", "tsconfig.json", ("typecheck",))
                   + _toolchain(scan, root, "go", "go.mod", ("build", "test", "lint"))
                   + _toolchain(scan, root, "rust", "Cargo.toml", ("build", "test", "lint", "typecheck"))
                   + _python(scan, root))

@@ -811,3 +811,22 @@ def test_missing_span_is_reported_when_the_destination_is_not_a_url(tmp_path, bo
     """#1089: a label is skipped only for a real URL link; these four forms are not one."""
     review, _ = _review(tmp_path, body, files=("notes.md",))
     assert "scripts/deploy.sh" in " ".join(f.message for f in _path_findings(review))
+
+@pytest.mark.parametrize("phrase", ["does not ship", "emits", "writes advisory", "write it to"])
+def test_non_input_path_is_skipped_but_missing_input_on_same_line_remains(tmp_path, phrase):
+    """external-content.md: a directly described output or absent file is not a bundled input."""
+    review, _ = _review(tmp_path, f"The runner {phrase} `resources/plan.json`; read `references/guide.md`.\n")
+    [finding] = _path_findings(review)
+    assert "'references/guide.md'" in finding.message
+
+
+def test_missing_input_points_to_the_use_after_a_negated_mention(tmp_path):
+    review, _ = _review(tmp_path, "This skill does not ship `scripts/run.py`.\nRun `scripts/run.py`.\n")
+    [finding] = _path_findings(review)
+    assert "'scripts/run.py'" in finding.message
+    assert finding.line == 6
+
+
+def test_output_cue_does_not_hide_a_command_reference(tmp_path):
+    review, _ = _review(tmp_path, "The tool emits `resources/plan.json; python scripts/format.py` as its suggestion.\n")
+    assert len(_path_findings(review)) == 2

@@ -11,7 +11,7 @@ from typing import Optional
 
 from dokimi.skills import Skill
 
-from .bundle_paths import path_missing
+from .bundle_paths import mask_non_input_paths, path_missing
 from .finding_lines import link_line, path_needles, text_line
 from .findings import Finding
 from .link_files import _file_ref
@@ -74,6 +74,10 @@ def bundle_findings(skill: Skill, source_root: Path) -> list[Finding]:
     # The line is the first line of SKILL.md that holds the written link or span (its quoted form for a path).
     lines = [link_line(text, raw) for raw in targets] + [text_line(text, f"`{raw}`", raw) for raw in spans]
     located = [replace(f, line=line) for f, line in zip(found, lines, strict=True) if f is not None]
+    inputs = mask_non_input_paths(skill.body)
+    if inputs != skill.body:
+        spans = link_pieces(outside_fences(inputs))[1]
+        text = mask_non_input_paths(text)
     return located + [
         Finding("warn", "path-missing", message, line=text_line(text, *path_needles(message)))
         for message in path_missing(spans, skill_dir, source_root, real_dir, linked)

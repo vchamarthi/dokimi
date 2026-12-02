@@ -585,3 +585,12 @@ def test_a_placeholder_link_in_a_code_span_or_fence_is_not_checked(tmp_path, bod
 
     [review] = review_skills(read_skill_manifest(tmp_path))
     assert review.findings == []
+
+
+def test_type_signatures_inside_a_paragraph_are_not_reference_definitions(tmp_path):
+    """CommonMark §4.7 allows reference definitions only at a block boundary."""
+    body = "interface Fields {\n[key: string]: string\n}\n\n[guide]: references/missing.md\n"
+    _skill(tmp_path / "skills", "types", name="types", description="Use for types.", body=body)
+    [review] = review_skills(read_skill_manifest(tmp_path))
+    [finding] = review.findings
+    assert finding.code == "link-missing" and "references/missing.md" in finding.message
