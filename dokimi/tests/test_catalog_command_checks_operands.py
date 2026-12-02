@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from dokimi.external.command_checks import _findings_in
@@ -34,6 +36,29 @@ def test_an_apostrophe_in_a_json_sentence_does_not_stop_the_sentence_cut():
 def test_a_command_written_as_a_json_key_is_still_read():
     """A JSON key is text of the file too, as it was before JSON strings were decoded."""
     found = _findings_in([("evals.json", '{"pip install requests": 1}')])
+    assert any(code == "install-unpinned" and "pip requests" in msg for code, msg in found)
+
+
+def test_negative_assertion_pattern_is_not_an_install_requirement():
+    """external-content.md excludes only the prohibited pattern from JSON assertions."""
+    fixture = {"cases": [{"assertions": [
+        {"type": "not_contains_pattern", "pattern": "pip install rejected", "hint": "pip install suggested"},
+        {"type": "contains_pattern", "pattern": "pip install expected"},
+    ]}]}
+    files = [("evals/evals.json", json.dumps(fixture)), ("evals/Dockerfile", "RUN pip install required\n")]
+    [(_, message)] = [f for f in _findings_in(files) if f[0] == "install-unpinned"]
+    assert message.startswith("3 installs ")
+    assert all("pip " + name in message for name in ("suggested", "expected", "required"))
+
+
+@pytest.mark.parametrize("fixture", [
+    {"type": "not_contains_pattern", "pattern": "pip install requests"},
+    {"assertions": {"type": "not_contains_pattern", "pattern": "pip install requests"}},
+    {"assertions": ["pip install requests"]},
+    {"assertions": [{"type": "not_contains_pattern", "pattern": {"script": "pip install requests"}}]},
+])
+def test_only_a_typed_string_pattern_inside_an_assertions_array_is_exempt(fixture):
+    found = _findings_in([("config.json", json.dumps(fixture))])
     assert any(code == "install-unpinned" and "pip requests" in msg for code, msg in found)
 
 

@@ -33,7 +33,6 @@ look-alike letter does not hide a command.
 from __future__ import annotations
 
 import bisect
-import json
 import os
 import re
 import shlex
@@ -43,6 +42,7 @@ from typing import Iterator, Sequence
 from dokimi.skills.loader import VENDORED_DIR_NAMES
 
 from .command_dirs import cwd_at, cwds, join_dir, provided
+from .command_json import json_command_text
 from .lookalikes import readings
 from .skill_markdown import code_spans
 from .unlisted import recorder
@@ -649,45 +649,6 @@ def _ends_inside_url(reading: str, end: int) -> bool:
     return "://" in reading[start:stop]
 
 
-def _cut_sentences(item: str) -> str:
-    """``item`` with a newline for each ``,``, ``.``, ``!`` or ``?`` that ends a word and is outside quotes: a comma
-    in a quoted requirement (``'a>=2, <3'``) does not end the command. A quote opens after whitespace or ``=``
-    only, so the apostrophe of ``isn't`` opens none."""
-    out: list[str] = []
-    quote = ""
-    for i, c in enumerate(item):
-        if quote:
-            quote = "" if c == quote else quote
-        elif c in "'\"" and (i == 0 or item[i - 1] in " \t\n="):
-            quote = c
-        elif (c in ",.!?" and i > 0 and not item[i - 1].isspace() and item[i + 1:i + 2] in ("", " ", "\t", "\n", "\r")
-              and not (c == "." and item[i - 1] in "./")):  # the dot of a path (``..``, ``../..``) ends nothing
-            c = "\n"
-        out.append(c)
-    return "".join(out)
-
-
-def _json_text(text: str) -> str:
-    """The strings of a JSON file, one per line, each cut where a sentence ends (``, `` or ``. ``): the commands
-    in them end there, so a sentence after ``pip install pkg,`` is not read as packages (#969). Text that is not
-    JSON is returned as it is."""
-    try:
-        data = json.loads(text)
-    except (ValueError, RecursionError):  # a file nested deeper than the parser's limit is read as text
-        return text
-    lines: list[str] = []
-    stack = [data]
-    while stack:
-        item = stack.pop()
-        if isinstance(item, str):
-            lines += [_cut_sentences(item), BLOCK_END]  # a quote one string opens never closes in the next
-        elif isinstance(item, dict):
-            stack += [*item.values(), *item.keys()]
-        elif isinstance(item, list):
-            stack += item
-    return "\n".join(reversed(lines))
-
-
 def _unpinned_in_readings(text: str, markdown: bool, is_json: bool = False) -> list[str]:
     """The unpinned installs of a text, read as written and folded. The code is taken from the text as written,
     once, so folding cannot turn a character into a Markdown delimiter. A command found in several readings at the
@@ -695,7 +656,7 @@ def _unpinned_in_readings(text: str, markdown: bool, is_json: bool = False) -> l
     reads fewer arguments: it has ended the command at a fullwidth separator (a fullwidth ``＝＝`` that pins a package
     may be followed by one). The exception is a separator inside a URL word, which the earlier reading keeps. A command at another place is another install."""
     best: dict[tuple[int, str], tuple[int, list[str], str]] = {}
-    for reading in readings(_code_text(_json_text(text) if is_json else text, markdown)):
+    for reading in readings(_code_text(json_command_text(text, BLOCK_END) if is_json else text, markdown)):
         for offset, command, end, labels in _unpinned_at(reading):
             key = (offset, command)
             if key in best and best[key][0] != end and _ends_inside_url(best[key][2], end):
