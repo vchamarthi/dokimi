@@ -678,6 +678,7 @@ def test_applies_to_in_emphasis_at_a_sentence_start_is_a_cue(description):
 @pytest.mark.parametrize("description", [
     "Ideal for React apps and custom layouts.", "Use as the top-level router for rendering tasks.",
     "Select a backend when 'Hydrogen' is mentioned.",
+    "It runs only on `/review` or an explicit ask.",
 ])
 def test_explicit_audience_or_quoted_condition_is_a_when_cue(description):
     assert when_clause_found(description) is True

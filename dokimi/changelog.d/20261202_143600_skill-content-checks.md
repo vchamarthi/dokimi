@@ -9,3 +9,4 @@ SPDX-License-Identifier: Apache-2.0
 
 - Catalog checks distinguish JavaScript variable names from retired model IDs, Markdown block definitions from ordinary text, and install operands from directory placeholders and keyword arguments.
 - Static catalog evaluation counts every skill path when several plugins have a skill with the same name. JSON output includes the individual paths and their evaluation states.
+- Recognize explicit slash-command activation and a fixed inline Python program that reads piped data with isolated imports.
