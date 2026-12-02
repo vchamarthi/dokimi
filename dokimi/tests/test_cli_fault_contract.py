@@ -213,6 +213,14 @@ def test_a_command_with_a_filler_refused_first_reaches_each_of_its_path_paramete
     assert not unreached, unreached
 
 
+def test_agent_run_reaches_a_missing_task_directory_before_any_agent_session():
+    """coding-harnesses.md documents the task directory and an AGENT=MODEL pair for agent run."""
+    tasks = next(param for param in PARAMS["agent run"] if param.name == "--tasks")
+    missing = faults.run("agent run", Case(tasks, "missing", True))
+    assert missing.code == 2 and "--tasks must name a task directory or catalog" in missing.err
+    assert missing.calls == 0 and missing.left == []
+
+
 def test_trace_consistency_is_held_to_the_contract():
     """#1294: a file named by its `JSON` or `YAML` metavar, or by an operand `traces`, is a path parameter."""
     names = {p.name for p in PARAMS.get("trace consistency", [])}
