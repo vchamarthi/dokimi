@@ -44,6 +44,6 @@ def register(sub) -> None:
     group = sub.add_parser("rules", help="Review the vendor rules used by repository scans.")
     commands = group.add_subparsers(dest="rules_cmd", required=True)
     refresh = commands.add_parser("refresh", help="Print a proposed patch from official sources.")
-    refresh.add_argument("--vendor", action="append", help="Select a vendor pack; repeatable.")
+    refresh.add_argument("--vendor", metavar="VENDOR", action="append", help="Select a vendor pack; repeatable.")
     refresh.add_argument("--due", action="store_true", help="Only check packs scheduled for this UTC day.")
     refresh.set_defaults(func=cmd_refresh)
