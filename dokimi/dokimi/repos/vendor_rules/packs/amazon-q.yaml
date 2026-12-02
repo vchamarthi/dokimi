@@ -23,4 +23,14 @@ rules:
   quote: Project rules are defined in Markdown files
   verified: '2026-12-02'
   applies_to: Amazon Q Developer IDE guide (rolling edition) (unversioned source)
+- id: extension
+  pattern: \.amazonq/rules/(?!.*\.md$)[^/]+
+  scope: unknown
+  activation: unknown
+  source: q
+  quote: Project rules are defined in Markdown files
+  verified: '2026-12-02'
+  applies_to: Amazon Q Developer IDE guide (rolling edition) (unversioned source)
+  recognized: false
+  advice: Save the project rule as Markdown with the .md extension.
 target_pattern: \.amazonq/.*

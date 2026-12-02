@@ -53,14 +53,15 @@ def _issues(rule: Rule, path: str, text: str, paths: set[str]) -> list[str]:
     out = [data["advice"]] if "advice" in data else []
     if data.get("max_bytes") and len(text.encode()) > data["max_bytes"]:
         out.append(f"Reduce the file to {data['max_bytes']} bytes or fewer so it can load.")
-    if data.get("syntax") == "frontmatter" and not text.lstrip("\ufeff").startswith("---"):
-        out.append("Add a YAML frontmatter block before the instructions.")
+
     if not (data.get("fields") or data.get("syntax")):
         return out
     try:
         meta, body = _metadata(data, text)
     except (ValueError, yaml.YAMLError, RecursionError) as exc:
         return out + [f"Repair the metadata: {str(exc).splitlines()[0]}"]
+    if data.get("syntax") == "frontmatter" and body == text.lstrip("\ufeff"):
+        out.append("Add a complete YAML frontmatter block before the instructions.")
     out.extend(_field_issues(data, meta, rel))
     if data.get("max_body_lines") and len(body.splitlines()) > data["max_body_lines"]:
         out.append(f"Keep the skill body within {data['max_body_lines']} lines.")
@@ -79,7 +80,7 @@ def _budget_notes(selected: dict, texts: dict[str, str]) -> dict[str, str]:
         if size > rule.data["budget"]:
             result[path] = (f"The default {rule.data['budget']}-byte instruction budget is exceeded "
                             f"at {directory} ({size} bytes across {', '.join(chain)}). "
-                            "Shorten the active chain or configure project_doc_max_bytes.")
+                            f"{rule.data['budget_advice']}")
     return result
 
 

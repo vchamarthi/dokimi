@@ -46,6 +46,19 @@ sources:
     - '## Distribute skills with plugins'
     - '## Install curated skills for local use'
     - '## Enable or disable local Codex skills'
+  skill-catalog:
+    url: https://raw.githubusercontent.com/openai/skills/main/README.md
+    format: text
+    selector: (?i)deprecat|replace|plugins repository|^##
+    sha256: 41a497d59f042e7b3d65d598cfbc16d53542cd5779ca0feeac4269e71aace82c
+    passages:
+    - '> **This repository is deprecated.** For current Codex skill and plugin examples, use the [OpenAI Plugins
+      repository](https://github.com/openai/plugins). If you want to add your own skills to Codex, follow the [Build
+      plugins](https://developers.openai.com/codex/plugins/build) guide, which includes instructions for creating
+      a skill-only plugin.'
+    - '## Installing a skill'
+    - '## License'
+    sample: 12
 rules:
 - id: agents
   pattern: (?:(?P<parent>.+)/)?AGENTS\.md
@@ -111,6 +124,7 @@ rules:
       files:
         AGENTS.md:
           cwd=.: loaded
+  budget_advice: Shorten the active chain or configure project_doc_max_bytes.
 - id: override
   pattern: (?:.+/)?AGENTS\.override\.md
   scope: root
@@ -135,6 +149,7 @@ rules:
           cwd=.: loaded
         AGENTS.md:
           cwd=.: not_loaded
+  budget_advice: Shorten the active chain or configure project_doc_max_bytes.
 - id: skill
   pattern: (?:.+/)?\.agents/skills/[^/]+/SKILL\.md
   scope: capability

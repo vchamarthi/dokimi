@@ -22,6 +22,19 @@ sources:
       On Windows, the global guidelines path is &#37;USERPROFILE&#37;\.junie\AGENTS.md. This file lets you define
       personal preferences or organization-wide rules that apply to all your projects without duplicating them in
       every repository.
+  examples:
+    url: https://raw.githubusercontent.com/JetBrains/junie-guidelines/main/README.md
+    format: text
+    selector: guidelines\.md|AGENTS\.md
+    sha256: dd8894d8cbee2ac844073b6ba707b935094165147ec7907d8a08beefe152beee
+    passages:
+    - You can define your coding style, best practices, and general preferences in `.junie/AGENTS.md` or `AGENTS.md`.
+    - '* [Java](/guidelines/java/java/guidelines.md) [(with Explanations)](/guidelines/java/java/guidelines-with-explanations.md)'
+    - '* [Spring Boot](/guidelines/java/spring-boot/guidelines.md) [(with Explanations)](/guidelines/java/spring-boot/guidelines-with-explanations.md)'
+    - '* [Nuxt](/guidelines/typescript/vue/nuxt/guidelines.md) [(with Explanations)](/guidelines/typescript/vue/nuxt/guidelines-with-explanations.md)'
+    - '* [Django](/guidelines/python/django/guidelines.md) [(with Explanations)](/guidelines/python/django/guidelines-with-explanations.md)'
+    - '* [Gin-Gonic](guidelines/go/gin/guidelines.md) [(with Explanations)](guidelines/go/gin/guidelines-with-explanation.md)'
+    sample: 12
 rules:
 - id: preferred
   pattern: \.junie/AGENTS\.md

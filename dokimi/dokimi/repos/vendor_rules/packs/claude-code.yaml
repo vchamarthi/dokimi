@@ -10,7 +10,9 @@ sources:
     url: https://code.claude.com/docs/en/memory.md
     format: text
     selector: By\ default,\ Claude\ rea|Claude\ Code\ skips\ a\ fi|`\./CLAUDE\.md`\ or\ `\./\.c|create\ a\ `CLAUDE\.local|you\
-      can\ organize\ instr|^#{1,3} .*?(?:skill|rule|instruction|manifest|format|discovery|frontmatter|guideline|memory|precedence)
+      can\ organize\ instr|^#{1,3} .*?(?:skill|rule|instruction|manifest|format|discovery|frontmatter|guideline|memory|precedence)|^CLAUDE.md
+      files can import additional files|^Claude Code loads `CLAUDE.md`|^\*\*At session start|^\* \*\*At session
+      start
     sha256: a840dd2106031c7d6e3ca5fd6b48ba3d71c99c80994562e8b889a78082d815ff
     passages:
     - '## CLAUDE.md vs auto memory'
@@ -22,11 +24,16 @@ sources:
       decisions, naming conventions, and common workflows. These instructions are shared through version control,
       so focus on project-level standards rather than personal preferences.'
     - '### Write effective instructions'
+    - CLAUDE.md files can import additional files using `@path/to/import` syntax. Imported files are expanded and
+      loaded into context alongside the CLAUDE.md that references them.
     - '# Additional Instructions'
     - For private per-project preferences that shouldn't be checked into version control, create a `CLAUDE.local.md`
       at the project root. It loads alongside `CLAUDE.md` and is treated the same way. Add `CLAUDE.local.md` to
       your `.gitignore` so it isn't committed. With `CLAUDE_CODE_NEW_INIT=1` set, running `/init` and choosing the
       personal option does this for you.
+    - Claude Code loads `CLAUDE.md` and `CLAUDE.local.md` from your current working directory and every directory
+      above it. Run Claude Code in `foo/bar/` and it loads instructions from `foo/bar/CLAUDE.md`, `foo/CLAUDE.md`,
+      and any `CLAUDE.local.md` files alongside them.
     - '### Organize rules with `.claude/rules/`'
     - For larger projects, you can organize instructions into multiple files using the `.claude/rules/` directory.
       This keeps instructions modular and easier for teams to maintain. Rules can also be [scoped to specific file
@@ -35,6 +42,9 @@ sources:
     - '# API Development Rules'
     - 'By default, Claude reads `AGENTS.md` only when you have no `CLAUDE.md` in your working directory or above
       it. Here''s which of your files count for that check:'
+    - '* **At session start**: every `AGENTS.md` and `.claude/AGENTS.md` in your working directory and the directories
+      above it. In an interactive session you see a line such as `no CLAUDE.md found; AGENTS.md loaded: /home/you/repo/AGENTS.md`
+      in the conversation'
     - '### Choose which instruction files load'
     - '### Migrate instructions from other tools'
     - '## Auto memory'
@@ -112,13 +122,47 @@ sources:
     - '## Path rules'
     - '## Marketplace entries and the manifest'
     - '### Metadata precedence'
+  release-notes:
+    url: https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md
+    format: text
+    selector: ^- (?:Added|Changed|Skills|Plugins|Rules).*?(?:frontmatter|AGENTS\.md|SKILL\.md|CLAUDE\.md|plugin
+      manifest|skill director)
+    sha256: d7863fc34c60c81ef1b3284bef3e03e270026f9c80b10d7cface181b5c55999d
+    passages:
+    - '- Added `optionalDependencies` to plugin manifests: plugins that install with the plugin listing them and
+      can be disabled or uninstalled on their own'
+    - '- Changed `/code-review` on most models to report only bugs and CLAUDE.md violations; run `/simplify` for
+      reuse, simplification and efficiency cleanups'
+    - '- Added the skill''s frontmatter, source, plugin name and file path to what a mod''s `skill.prompt` hook
+      receives'
+    - '- Added `autoCompactWindow` to subagent frontmatter and `--agents` definitions, so a subagent can auto-compact
+      earlier than the main conversation''s window'
+    - '- Changed `/code-review` at medium effort to also report cleanup and CLAUDE.md conventions findings on models
+      without tuned review settings, including Opus 5.5 and Sonnet 5.5'
+    - '- Added `/doctor prompt-audit` (also `/checkup prompt-audit`) to audit your CLAUDE.md files, skills, agents
+      and commands for prompting patterns written for older models'
+    - '- Changed AGENTS.md support to also work on Amazon Bedrock, Google Vertex AI, Microsoft Foundry, LLM gateways,
+      and sessions with telemetry disabled'
+    - '- Added AGENTS.md support: in a project with no CLAUDE.md, Claude Code reads AGENTS.md instead; change it
+      under "Project instructions" in `/config`'
+    - '- Added `omitClaudeMd` to agent frontmatter and `--agents` JSON, letting custom and plugin subagents run
+      without user, project and local CLAUDE.md files; managed policy files still load'
+    - '- Changed server-managed settings so a managed CLAUDE.md (`claudeMd`) no longer triggers the security approval
+      dialog; hooks, shell-command, sandbox, and unsafe `env` settings still require approval'
+    - '- Added `experimental.cacheTtl` (`"5m"` or `"1h"`) to agent frontmatter: a per-agent prompt cache TTL used
+      when no subagent TTL setting is configured'
+    - '- Changed the feedback-survey transcript share: with your consent it now also uploads the last request''s
+      model settings — the system prompt (which includes your `CLAUDE.md` instructions), tool definitions, and model
+      parameters. Secrets are redacted as before, and these fields are dropped first if the share is too large'
+    sample: 12
 rules:
 - id: agents
   pattern: (?:(?P<parent>.+)/)?AGENTS\.md
   scope: root
   activation: always
   source: claude
-  quote: By default, Claude reads `AGENTS.md` only when you have no `CLAUDE.md`
+  quote: By default, Claude reads `AGENTS.md` only when you have no `CLAUDE.md` in your working directory or above
+    it.
   verified: '2026-12-02'
   applies_to: Claude Code 2.1 series, default local project settings
   nested: true
@@ -214,7 +258,7 @@ rules:
   verified: '2026-12-02'
   applies_to: Claude Code 2.1 series, default local project settings
   directory: parent
-  note: Personal project instructions; keep private preferences out of version control.
+  note: personal file; a session of someone else does not see it
 - id: path-rules
   pattern: \.claude/rules/.+\.md
   scope: unknown
@@ -223,6 +267,7 @@ rules:
   quote: you can organize instructions into multiple files using the `.claude/rules/` directory
   verified: '2026-12-02'
   applies_to: Claude Code 2.1 series, default local project settings
+  note: activation depends on the rule's frontmatter
 - id: skill
   pattern: (?:.+/)?\.claude/skills/[^/]+/SKILL\.md
   scope: capability

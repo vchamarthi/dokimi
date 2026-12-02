@@ -121,3 +121,59 @@ def test_refresh_blocks_an_empty_section_and_distinguishes_unrelated_edits():
     assert notes == [f"changed outside selected passages: {source['url']}"]
     assert "+    sha256:" in patch
     assert snapshot("<p>Rule <b>one</b></p><script>no</script>", "html", "Rule")[1] == ["Rule one"]
+
+
+def test_refresh_command_runs_only_the_due_packs_and_rejects_unknown_vendor(monkeypatch, capsys):
+    from datetime import datetime, timezone
+
+    from dokimi.cli import build_parser
+    from dokimi.commands import rules as command
+    from dokimi.repos.vendor_rules import refresh
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 3, tzinfo=timezone.utc)
+
+    calls = []
+    monkeypatch.setattr(command, "datetime", Clock)
+
+    def proposal(vendor, data, today):
+        calls.append(vendor)
+        return f"{vendor} patch\n", ["review the source"]
+
+    monkeypatch.setattr(refresh, "propose", proposal)
+    args = build_parser().parse_args(["rules", "refresh", "--due"])
+    args.func(args)
+    assert set(calls) == {v for v, data in packs().items() if date(2026, 12, 3).toordinal() % data["cadence_days"] == 0}
+    output = capsys.readouterr()
+    assert "codex patch" in output.out and "review the source" in output.err
+    args.vendor = ["invalid"]
+    with pytest.raises(InputError, match="Unknown rule pack"):
+        args.func(args)
+
+
+def test_one_failed_fetch_preserves_other_vendor_proposals(monkeypatch, capsys):
+    import httpx
+
+    from dokimi.cli import build_parser
+    from dokimi.repos.vendor_rules import refresh
+
+    def proposal(vendor, pack, today):
+        if vendor == "codex":
+            raise httpx.ConnectError("vendor offline")
+        return "second patch\n", []
+
+    monkeypatch.setattr(refresh, "propose", proposal)
+    args = build_parser().parse_args(["rules", "refresh", "--vendor", "codex", "--vendor", "gemini"])
+    with pytest.raises(InputError, match="codex: vendor offline"):
+        args.func(args)
+    assert capsys.readouterr().out == "second patch\n"
+
+
+def test_optional_claude_skill_fields_and_invalid_frontmatter(tmp_path):
+    result = scan(tmp_path, {".claude/skills/check/SKILL.md": "---bad\nsteps",
+                             ".claude/skills/ok/SKILL.md": "---\nargument-hint: target\n---\nsteps"})
+    rows = {r["path"]: r for r in result["files"] if r["vendor"] == "claude-code"}
+    assert "complete YAML frontmatter" in rows[".claude/skills/check/SKILL.md"]["suggestions"][0]
+    assert not rows[".claude/skills/ok/SKILL.md"]["suggestions"]

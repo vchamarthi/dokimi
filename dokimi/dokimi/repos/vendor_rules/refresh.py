@@ -73,6 +73,7 @@ def propose(vendor: str, pack: dict[str, Any], today: date, get: Callable[[str],
     notes = []
     for key, source in candidate["sources"].items():
         digest, passages = snapshot(get(source["url"]), source["format"], source["selector"])
+        passages = passages[:source.get("sample")]
         if not passages:
             removed = "\n".join("-" + line for line in source["passages"])
             raise ValueError(f"{source['url']}: section missing; review removed evidence\n{removed}")
@@ -97,7 +98,11 @@ def _propose_rule(rule: dict[str, Any], previous: list[str], passages: list[str]
         if not closest:
             diff = "\n".join(difflib.unified_diff(previous, passages, lineterm=""))
             raise ValueError(f"{rule['id']}: quote removed; review the section diff\n{diff}")
-        rule["quote"] = closest[0]
+        words = closest[0].split()
+        reference = rule["quote"].split()
+        anchor = difflib.SequenceMatcher(None, reference, words).find_longest_match()
+        start = max(0, anchor.b - anchor.a)
+        rule["quote"] = " ".join(words[start:start + min(25, len(reference) + 4)])
         notes.append(f"{rule['id']}: review replacement quote and reconcile the rule before accepting")
     if extract := rule.get("extract"):
         matches = set(re.findall(extract["pattern"], "\n".join(passages)))

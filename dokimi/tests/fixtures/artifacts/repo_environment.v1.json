@@ -24,13 +24,14 @@
     {
       "path": "AGENTS.md",
       "harnesses": [
-        "codex",
-        "github-copilot",
-        "cursor",
-        "windsurf",
         "cline",
+        "codex",
+        "cursor",
         "generic",
-        "claude-code"
+        "github-copilot",
+        "junie",
+        "kiro",
+        "windsurf"
       ],
       "scope": "root",
       "activation": "always",

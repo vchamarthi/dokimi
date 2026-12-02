@@ -55,7 +55,7 @@ rules:
   scope: capability
   activation: on-demand
   source: kskill
-  quote: skill wins over an
+  quote: In Kiro CLI 3.7.1 or later, Kiro also loads skills from .agents/skills/ in the workspace
   verified: '2026-12-02'
   applies_to: Kiro IDE 1.4+; CLI differences noted in steering docs
   directory: parent

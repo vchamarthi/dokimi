@@ -105,6 +105,7 @@ rules:
   quote: Project rules live in `.cursor/rules` as `.mdc` files
   verified: '2026-12-02'
   applies_to: Cursor Agents Window (Grok Build docs); legacy Cursor rules (unversioned source)
+  note: activation depends on the rule's frontmatter
 - id: nested-rule
   pattern: (?P<parent>.+)/\.cursor/rules/.+\.mdc
   scope: unknown

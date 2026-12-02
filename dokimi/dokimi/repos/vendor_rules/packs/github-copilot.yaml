@@ -66,6 +66,29 @@ sources:
     - '## Where you can use agent skills'
     - '## Finding and storing skills'
     - '* Project skills, stored in your repository (`.github/skills`, `.claude/skills`, or `.agents/skills`)'
+  review-instructions:
+    url: https://raw.githubusercontent.com/github/docs/main/data/reusables/copilot/code-review/custom-instructions-information.md
+    format: text
+    selector: CLAUDE\.md|GEMINI\.md|AGENTS\.md|REVIEW\.md|instructions\.md
+    sha256: 048ff9f573f12b18ca102775985ba23c35355809b758cede31491f8b27854a3f
+    passages:
+    - Use `.github/copilot-instructions.md` for repository-wide review guidance that should apply across the entire
+      codebase. This is a good place to describe organization-wide expectations, such as coding standards, review
+      criteria, or general practices that {% data variables.product.prodname_copilot_short %} should consider in
+      every review.
+    - Use an `AGENTS.md` file in the root of your repository to provide additional repository context that helps
+      {% data variables.product.prodname_copilot_short %} better understand how your project works. For example,
+      you can explain which patterns are intentional, which parts of the codebase need closer scrutiny, and what
+      your team considers good architecture, testing, and implementation practices. This helps make reviews more
+      relevant and aligned with the way your team builds software.
+    - Use `.github/instructions/**/*.instructions.md` files for path-specific instructions that only apply when
+      reviewing matching files. This is useful when different parts of the repository follow different conventions,
+      require specialized checks, or need review guidance tailored to a particular language, framework, or subsystem.
+    - '{% data variables.copilot.copilot_code-review_short %} also reads custom instructions from `CLAUDE.md`, `GEMINI.md`,
+      and `REVIEW.md` files in your repository, if they exist.'
+    - This example of a `.github/copilot-instructions.md` file contains three instructions that will be applied
+      to all {% data variables.copilot.copilot_code-review_short %}s in the repository.
+    sample: 12
 rules:
 - id: agents
   pattern: (?:(?P<parent>.+)/)?AGENTS\.md
@@ -102,6 +125,7 @@ rules:
   applies_to: Copilot CLI, code review, or VS Code Local as identified in the source · docs a31ee09ca842
   fields:
   - applyTo
+  note: the paths it applies to are in its applyTo frontmatter
 - id: custom-agent
   pattern: \.github/agents/.+\.agent\.md
   scope: capability

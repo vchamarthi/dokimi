@@ -15,6 +15,25 @@ sources:
     - '## Recommended Skill Directory Path'
     - When publishing skills in a product repo, keep the source of truth in `skills/` at the repo root. This is
       the recommended default for product-owned or OSS skills, where skills are a first-class artifact.
+  skill-cards:
+    url: https://raw.githubusercontent.com/NVIDIA/skills/main/docs/skill-cards.mdx
+    format: text
+    selector: ^#{1,3} |^\| (?:Requirements|Ownership|Intended use)
+    sha256: 7ca772ae5b70f6427d6a34791dff7d0a45b9b83145207162d8a081e93e93e673
+    passages:
+    - '## What a Skill Card Should Answer'
+    - '| Requirements / Dependencies | What components are needed for the skill to run successfully? |'
+    - '## Minimum Useful Card'
+    - '# Skill Card'
+    - '## Description'
+    - '## Owner'
+    - '## License/Terms of Use'
+    - '## Use Case'
+    - '## Deployment Geography for Use'
+    - '### Requirements / Dependencies'
+    - '## Known Risks and Mitigations'
+    - '## References'
+    sample: 12
 rules:
 - id: skill
   pattern: skills/[^/]+/SKILL\.md

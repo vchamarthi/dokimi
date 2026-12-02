@@ -47,6 +47,23 @@ sources:
       and `.windsurf/rules/` are both loaded.'
     - '## Rules From Other Tools'
     - '## Rule Activation Types'
+  cli-rules:
+    url: https://docs.devin.ai/cli/extensibility/rules.md
+    format: text
+    selector: ^## |^\| `trigger|^\| `\.windsurfrules
+    sha256: 5a7d610f846310bbfac0c5b97bf88f3d18a0dfef1c80cbafea4fd1080c9f7ae9
+    passages:
+    - '## AGENTS.md'
+    - '## Global Rules'
+    - '## Personal Rules with AGENTS.local.md'
+    - '## Supported File Names'
+    - '| `.windsurfrules` | Legacy Windsurf workspace rules |'
+    - '## Rules in the .devin Directory'
+    - '## Rules From Other Tools'
+    - '## Controlling Imports'
+    - '## Rule Activation Types'
+    - '## Best Practices'
+    sample: 12
 rules:
 - id: agents
   pattern: (?:(?P<parent>.+)/)?AGENTS\.md

@@ -213,6 +213,17 @@ def _listed(tree, listed: set[str], path: str) -> str | None:
     return target if target in listed else None
 
 
+def _print_vendor_rules(payload: dict) -> None:
+    vendors = payload.get("vendor_rules", {})
+    if vendors.get("targets"):
+        print("  detected guidance formats: " + ", ".join(vendors["targets"]))
+    if vendors.get("compatible_vendors"):
+        print("  compatible vendor formats: " + ", ".join(vendors["compatible_vendors"]))
+    for row in vendors.get("files", ()):
+        for suggestion in row["suggestions"]:
+            print(f"  {row['vendor']} · {row['path']}: {suggestion} ({row['source']})")
+
+
 def _print_scan_text(manifest, payload: dict, out: str | None) -> None:
     """The text report of ``repo scan``: the counts, the warnings, the typecheck and static lines, the FAIL lines."""
     c = payload["counts"]
@@ -225,14 +236,7 @@ def _print_scan_text(manifest, payload: dict, out: str | None) -> None:
         print(f"  warning: {warning}")
     if payload["incomplete"]:
         print(f"  incomplete: {'; '.join(payload['incomplete_reasons'])} (repo scan --fail-on fail exits 1)")
-    vendors = payload.get("vendor_rules", {})
-    if vendors.get("targets"):
-        print("  detected guidance formats: " + ", ".join(vendors["targets"]))
-    if vendors.get("compatible_vendors"):
-        print("  compatible vendor formats: " + ", ".join(vendors["compatible_vendors"]))
-    for row in vendors.get("files", ()):
-        for suggestion in row["suggestions"]:
-            print(f"  {row['vendor']} · {row['path']}: {suggestion} ({row['source']})")
+    _print_vendor_rules(payload)
     tc = payload["typecheck"]
     if tc is not None:
         where = tc["python"] or "no --python-env: unknown"
