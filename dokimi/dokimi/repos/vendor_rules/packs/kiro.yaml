@@ -27,12 +27,17 @@ sources:
   kskill:
     url: https://kiro.dev/docs/skills/
     format: html
-    selector: skill\ wins\ over\ an
+    selector: skill\ wins\ over\ an|Frontmatter fields|Must match folder name|Kiro matches this against|The file
+      starts with YAML
     sha256: 13afd3cce11deb4e9488e971c2ae625db708fd070a81bf7eddd5fd9efe1eb1b9
     passages:
     - In Kiro CLI 3.7.1 or later, Kiro also loads skills from .agents/skills/ in the workspace and ~/.agents/skills/
       in your home directory. Within one scope, a .kiro/skills/ skill wins over an .agents/skills/ skill with the
       same name.
+    - 'The file starts with YAML frontmatter followed by markdown instructions:'
+    - Frontmatter fields
+    - nameYesMust match folder name. Lowercase letters, numbers, and hyphens only (max 64 chars).
+    - descriptionYesWhen to use this skill. Kiro matches this against your requests (max 1024 chars).
 rules:
 - id: agents
   pattern: (?:(?P<parent>.+)/)?AGENTS\.md
@@ -68,8 +73,15 @@ rules:
   scope: capability
   activation: on-demand
   source: kskill
-  quote: In Kiro CLI 3.7.1 or later, Kiro also loads skills from .agents/skills/ in the workspace
+  quote: The file starts with YAML frontmatter followed by markdown instructions
   verified: '2026-12-02'
   applies_to: Kiro IDE 1.4+; CLI differences noted in steering docs
   directory: parent
+  fields:
+  - name
+  - description
+  match_name: true
+  limits:
+    name: 64
+    description: 1024
 target_pattern: \.kiro/.*

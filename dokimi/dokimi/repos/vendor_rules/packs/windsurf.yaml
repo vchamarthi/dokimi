@@ -9,7 +9,8 @@ sources:
   wind:
     url: https://docs.devin.ai/desktop/devin-local/customizations.md
     format: text
-    selector: an\ `AGENTS\.md`\ in\ a\ su|the\ legacy\ `\.windsurf/|^#{1,3} .*?(?:skill|rule|instruction|manifest|format|discovery|frontmatter|guideline|memory|precedence)
+    selector: an\ `AGENTS\.md`\ in\ a\ su|the\ legacy\ `\.windsurf/|^#{1,3} .*?(?:skill|rule|instruction|manifest|format|discovery|frontmatter|guideline|memory|precedence)|whose
+      YAML frontmatter names and describes
     sha256: 4dcf394ab0385f6fedc94359406adff9b262e3664a3f22758405ec251922c123
     passages:
     - '## Rules'
@@ -24,6 +25,7 @@ sources:
       for the full file list, the import settings, and rules from other tools.
     - '## Skills'
     - '### Creating a skill'
+    - 'Create a directory with a `SKILL.md` file whose YAML frontmatter names and describes the skill:'
     - '### Invoking skills'
     - '### Skill scopes'
     - '| Workspace | `.devin/skills/<name>/` (`.agents/skills/` and the legacy `.windsurf/skills/` are also read)
@@ -106,8 +108,11 @@ rules:
   scope: capability
   activation: on-demand
   source: wind
-  quote: the legacy `.windsurf/skills/` are also read
+  quote: whose YAML frontmatter names and describes the skill
   verified: '2026-12-02'
   applies_to: Windsurf Cascade compatibility in Devin Local, 3.16 series
   directory: parent
+  fields:
+  - name
+  - description
 target_pattern: (?:.*/)?\.(?:windsurf|devin)(?:/.*|rules)

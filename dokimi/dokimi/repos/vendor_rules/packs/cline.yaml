@@ -4,7 +4,7 @@
 schema: vendor_rules.v1
 vendor: cline
 cadence_days: 7
-change_dates: 9
+change_dates: 10
 sources:
   cline:
     url: https://raw.githubusercontent.com/cline/cline/main/docs/customization/cline-rules.mdx

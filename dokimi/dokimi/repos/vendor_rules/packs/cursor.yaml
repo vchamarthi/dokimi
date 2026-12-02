@@ -43,7 +43,8 @@ sources:
   curskill:
     url: https://cursor.com/docs/skills.md
     format: text
-    selector: '`\.agents/skills/`\ and\ |^#{1,3} .*?(?:skill|rule|instruction|manifest|format|discovery|frontmatter|guideline|memory|precedence)'
+    selector: '`\.agents/skills/`\ and\ |^#{1,3} .*?(?:skill|rule|instruction|manifest|format|discovery|frontmatter|guideline|memory|precedence)|^\|
+      `(?:name|description)` \| Yes'
     sha256: d831765f59895d6d47a251ba2f369b74c6d9843cd9e7df484631fcfde500ce73
     passages:
     - '# Agent skills'
@@ -59,6 +60,10 @@ sources:
     - '# My Skill'
     - '## Instructions'
     - '### Frontmatter fields'
+    - '| `name` | Yes | Skill identifier. Lowercase letters, numbers, and hyphens only. Must match the parent folder
+      name. |'
+    - '| `description` | Yes | Describes what the skill does and when to use it. Used by the agent to determine
+      relevance. |'
     - '## Scoping a skill to specific files'
     - '## Using a skill as a custom mode'
     - '## Including scripts in skills'
@@ -131,10 +136,14 @@ rules:
   scope: capability
   activation: on-demand
   source: curskill
-  quote: '`.agents/skills/` and `.cursor/skills/`'
+  quote: Must match the parent folder name.
   verified: '2026-12-02'
   applies_to: Cursor Agents Window (Grok Build docs); legacy Cursor rules (unversioned source)
   directory: parent
+  fields:
+  - name
+  - description
+  match_name: true
 - id: legacy
   pattern: \.cursorrules
   scope: legacy

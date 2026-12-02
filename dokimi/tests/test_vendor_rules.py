@@ -217,3 +217,13 @@ def test_activation_values_follow_the_matching_vendor(tmp_path):
     assert messages[".windsurf/rules/good.md"] == []
     assert "always_on, manual, model_decision, agent, glob" in messages[".windsurf/rules/bad.md"][0]
     assert "always, manual, fileMatch, auto" in messages[".kiro/steering/kiro.md"][0]
+
+
+@pytest.mark.parametrize("vendor,folder", [("cursor", ".cursor"), ("kiro", ".kiro"), ("windsurf", ".devin")])
+def test_vendor_skill_metadata_is_checked_at_its_own_discovery_path(tmp_path, vendor, folder):
+    file = f"{folder}/skills/demo/SKILL.md"
+    result = scan(tmp_path, {file: "---\nname: demo\n---\nDemo."})
+    row = next(row for row in result["files"] if row["vendor"] == vendor)
+    assert row["suggestions"] == ["Set description to a nonempty string."]
+    assert row["source"] == packs()[vendor]["sources"][next(
+        rule["source"] for rule in packs()[vendor]["rules"] if rule["id"] == "skill")]["url"]

@@ -4,7 +4,7 @@
 schema: vendor_rules.v1
 vendor: codex
 cadence_days: 1
-change_dates: 18
+change_dates: 20
 sources:
   codex:
     url: https://developers.openai.com/codex/guides/agents-md.md
