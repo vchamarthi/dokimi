@@ -20,6 +20,7 @@ def start():
         include=[str(root / pattern) for pattern in include],
         omit=[str(root / "dokimi/scripts/retirement/*")],
     )
+    cov.set_option("run:disable_warnings", ["no-data-collected"])
     cov.start()
     cov.switch_context(parent)
 

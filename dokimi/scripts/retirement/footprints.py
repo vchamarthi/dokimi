@@ -33,7 +33,12 @@ def main():
     with tempfile.TemporaryDirectory(prefix="retire-coverage-") as work:
         scratch = Path(work)
         hook = scratch / "sitecustomize.py"
-        hook.write_text("from retirement.startup import start\nstart()\n", encoding="utf-8")
+        hook.write_text(
+            "from importlib.util import find_spec\n"
+            "if find_spec('coverage') is not None:\n"
+            "    from retirement.startup import start\n"
+            "    start()\n", encoding="utf-8",
+        )
         env = os.environ.copy()
         env.update(
             RETIRE_ROOT=str(root), RETIRE_COVERAGE=str(scratch / ".coverage"),

@@ -10,6 +10,15 @@ from pathlib import Path
 import coverage
 import pytest
 
+_encode = json.dumps
+
+
+def pytest_configure(config):
+    global _stream
+    directory = Path(os.environ["RETIRE_REPORTS"])
+    _stream = (directory / f"{os.getpid()}.jsonl").open("a", encoding="utf-8")
+    config.add_cleanup(_stream.close)
+
 
 @pytest.hookimpl(wrapper=True, tryfirst=True)
 def pytest_runtest_protocol(item, nextitem):
@@ -24,7 +33,5 @@ def pytest_runtest_protocol(item, nextitem):
 
 
 def pytest_runtest_logreport(report):
-    directory = Path(os.environ["RETIRE_REPORTS"])
-    with (directory / f"{os.getpid()}.jsonl").open("a", encoding="utf-8") as stream:
-        row = [report.nodeid, report.when, report.outcome, report.duration, list(report.keywords)]
-        stream.write(json.dumps(row) + "\n")
+    row = [report.nodeid, report.when, report.outcome, report.duration, list(report.keywords)]
+    _stream.write(_encode(row) + "\n")
