@@ -111,7 +111,8 @@ def test_the_row_p_places_zero_where_large_deltas_round_p_at_zero_apart():
     assert row["p"] == 0.0625 and row["delta"]["lo"] == 0.0 and row["interval_p_disagree"] is False
 
 
-@pytest.mark.parametrize("size", [7, 17], ids=["enumerated", "resampled"])
+@pytest.mark.parametrize("size", [7, sign_flip.EXACT_MAX, sign_flip.EXACT_MAX + 1],
+                         ids=["enumerated", "last-exact", "first-resampled"])
 def test_a_shift_smaller_than_one_float_step_still_separates_tied_sign_patterns(size):
     """repo-evaluation-contract.md defines the interval by the test on the deltas minus each shift."""
     signs = [1, -1, 2] + [1] * (size - 3)
