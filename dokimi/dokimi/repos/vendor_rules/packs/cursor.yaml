@@ -129,7 +129,7 @@ rules:
   verified: '2026-12-02'
   applies_to: Cursor Agents Window (Grok Build docs); legacy Cursor rules (unversioned source)
   directory: capture
-  note: Below the root: Cursor documents only the root .cursor/rules as the project rule location.
+  note: 'Below the root: Cursor documents only the root .cursor/rules as the project rule location.'
 - id: wrong-extension
   pattern: \.cursor/rules/.+\.md
   scope: unknown
