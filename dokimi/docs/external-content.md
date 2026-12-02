@@ -305,6 +305,9 @@ user-local `*.local.md` files (`references/secrets.local.md`, which the user kee
 and repo-root paths such as `src/app.py` are not checked, and
 neither are code fences. A file name with a space is read only when it is quoted or its space is escaped
 (`'scripts/my run.py'`, `scripts/my\ run.py`). Only `/` separators are read: a backslash path such as `scripts\run.py` is not checked. Paths joined by `,` or `;` with no space are read one by one when the next one is under a bundle folder (`scripts/a.py,scripts/b.py`); other commas, and an escaped `\,`, stay in the name. A bare path directly described as an output or explicitly absent from the bundle is skipped.
+An explicit sibling reference such as “the `engine` skill, its `references/types.md`”
+is checked in the adjacent `engine` skill directory when it contains `SKILL.md` inside the catalog.
+A missing sibling file still warns. A later local mention is checked independently.
 Other descriptions of files the agent creates may still be flagged; `--ignore path-missing` leaves the code out. A link, or a `../` code span,
 that reaches a file outside the skill directory is a `warn`
 (`link-escapes-skill`, `path-escapes-skill`), since it breaks when the skill is

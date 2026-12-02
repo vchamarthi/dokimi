@@ -854,3 +854,32 @@ def test_different_parent_relative_label_or_separate_mention_keeps_its_check(tmp
     review, _ = _review(tmp_path, body)
     [finding] = _path_findings(review)
     assert "'templates/ledger.md'" in finding.message
+
+
+def test_explicit_sibling_owner_does_not_hide_a_local_missing_path(tmp_path):
+    """external-content.md: an explicitly named sibling owns only the following reference."""
+    root = tmp_path / "skills"
+    doc = "Use the `engine` skill, its `references/types.md`.\nRead `references/types.md` here.\n"
+    _skill(root, "router", name="router", body=doc)
+    other = _skill(root, "engine", name="engine")
+    (other / "references").mkdir()
+    (other / "references/types.md").write_text("## Types\n")
+    entries = read_skill_manifest(tmp_path)
+    review = next(r for e, r in zip(entries, review_skills(entries)) if e.name == "router")
+    assert [(f.line, f.message) for f in _path_findings(review)] == [
+        (6, "'references/types.md' (in 'references/types.md') names no file in the skill directory; add the file or fix the path")
+    ]
+
+
+def test_missing_sibling_target_is_reported_even_if_local_copy_exists(tmp_path):
+    """external-content.md: verify the referenced skill rather than satisfying its path from the current skill."""
+    root = tmp_path / "skills"
+    here = _skill(root, "router", name="router", body="Use the `engine` skill's `references/types.md`.\n")
+    _skill(root, "engine", name="engine")
+    (here / "references").mkdir()
+    (here / "references/types.md").write_text("## Local types\n")
+    entries = read_skill_manifest(tmp_path)
+    review = next(r for e, r in zip(entries, review_skills(entries)) if e.name == "router")
+    assert [(f.line, f.message) for f in _path_findings(review)] == [
+        (5, "'references/types.md' names no file in the referenced sibling skill 'engine'; fix the path")
+    ]

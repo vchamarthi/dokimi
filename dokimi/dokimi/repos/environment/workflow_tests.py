@@ -1,14 +1,14 @@
 # Copyright (C) 2026 Intel Corporation
 # SPDX-License-Identifier: Apache-2.0
 
-"""Built-in test runners named by literal GitHub Actions shell steps."""
+"""Built-in test runners explicitly named by GitHub Actions or by standalone test modules."""
 
 from __future__ import annotations
 
 import ast
 import posixpath
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import yaml
@@ -16,12 +16,14 @@ import yaml
 from dokimi.repos.l0.core import Scan
 from dokimi.repos.l0.workflows import runnable
 
-from .files import is_generated
+from .files import is_generated, is_test_file
 
 _WORDS = re.compile(r"[\w./:@=,+-]+(?:[ \t]+[\w./:@=,+-]+)*")
 
 
 def _unittest_script(text: str) -> bool:
+    if "unittest" not in text:
+        return False
     try:
         body = ast.parse(text).body
     except (SyntaxError, ValueError, RecursionError):
@@ -92,7 +94,7 @@ def _steps(workflow: dict) -> Iterator[tuple[str, str]]:
                 yield step["run"], posixpath.normpath(directory)
 
 
-def test_runners(scan: Scan) -> Iterator[tuple[str, str, str, str]]:
+def _workflow_runners(scan: Scan) -> Iterator[tuple[str, str, str, str]]:
     """Yield ecosystem, workflow, runner and working directory. The commands are never executed."""
     paths = runnable(scan)
     scan.preload(paths)
@@ -106,3 +108,46 @@ def test_runners(scan: Scan) -> Iterator[tuple[str, str, str, str]]:
                 continue
             if runner := _runner(scan, command, directory):
                 yield runner[0], path, runner[1], directory
+
+_NODE_IMPORT_BINDING = r"(?:[\w$]+|(?:[\w$]+\s*,\s*)?(?:\{[\w\s,$]{1,4096}\}|\*\s+as\s+[\w$]+))"
+_NODE_TEST_IMPORT = re.compile(
+    rf"""(?<![.\w$])(?:import\s+{_NODE_IMPORT_BINDING}\s+from\s*['"]node:test['"]|require\s*\(\s*['"]node:test['"]\s*\))"""
+)
+
+
+def _node_test_script(text: str) -> bool:
+    if "node:test" not in text:
+        return False
+    from pygments.lexers.javascript import JavascriptLexer
+    from pygments.token import Keyword, Name
+
+    # Only a real import/require token qualifies. A quoted example, template string or comment cannot declare a runner.
+    return any(value in ("import", "require") and (token in Keyword or token in Name)
+               and _NODE_TEST_IMPORT.match(text, offset) is not None
+               for offset, token, value in JavascriptLexer().get_tokens_unprocessed(text))
+
+
+def _first_test(scan: Scan, paths: list[str], uses_runner: Callable[[str], bool]) -> str | None:
+    """Fetch candidates in small batches on a blob-less clone and stop once the runner is verified."""
+    for start in range(0, len(paths), 32):
+        batch = paths[start:start + 32]
+        scan.preload(batch)
+        for path in batch:
+            if uses_runner(scan.text(path)):
+                return path
+    return None
+
+
+def test_runners(scan: Scan, roots: list[str]) -> Iterator[tuple[str, str, str, str]]:
+    workflows = list(_workflow_runners(scan))
+    if workflows:
+        yield from workflows
+        return
+    candidates = [f for f in scan.files if is_test_file(f) and not is_generated(f)]
+    for ecosystem, runner, suffixes, predicate in (
+        ("python", "unittest", (".py",), _unittest_script), ("node", "node:test", (".js", ".mjs", ".cjs"), _node_test_script)
+    ):
+        evidence = _first_test(scan, [f for f in candidates if f.endswith(suffixes)], predicate)
+        if evidence:
+            directory = max((r for r in roots if evidence.startswith(r + "/")), key=len, default=".")
+            yield ecosystem, evidence, runner, directory

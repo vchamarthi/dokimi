@@ -11,8 +11,8 @@ from typing import Optional
 
 from dokimi.skills import Skill
 
-from .bundle_paths import mask_non_input_paths, path_missing
-from .finding_lines import link_line, path_needles, text_line
+from .bundle_paths import mask_non_input_paths, path_missing, sibling_input_paths
+from .finding_lines import body_view, link_line, path_needles, text_line, view_line
 from .findings import Finding
 from .link_files import _file_ref
 from .paths import _exists, _in_checkout, _inside, _resolved
@@ -74,12 +74,12 @@ def bundle_findings(skill: Skill, source_root: Path) -> list[Finding]:
     # The line is the first line of SKILL.md that holds the written link or span (its quoted form for a path).
     lines = [link_line(text, raw) for raw in targets] + [text_line(text, f"`{raw}`", raw) for raw in spans]
     located = [replace(f, line=line) for f, line in zip(found, lines, strict=True) if f is not None]
-    inputs = mask_non_input_paths(skill.body)
-    if inputs != skill.body:
-        spans = link_pieces(outside_fences(inputs))[1]
-        text = mask_non_input_paths(text)
+    view = body_view(mask_non_input_paths(text))
+    sibling_missing = sibling_input_paths(view, skill_dir, source_root)
+    located.extend(Finding("warn", "path-missing", message, line=number) for number, message in sibling_missing)
+    spans = link_pieces([line for _, line in view])[1]
     return located + [
-        Finding("warn", "path-missing", message, line=text_line(text, *path_needles(message)))
+        Finding("warn", "path-missing", message, line=view_line(view, *path_needles(message)))
         for message in path_missing(spans, skill_dir, source_root, real_dir, linked)
     ]
 

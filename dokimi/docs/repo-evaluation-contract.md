@@ -2360,7 +2360,10 @@ The report keeps observations apart from findings:
   With no runner found in the project configuration, inspection also checks
   literal GitHub Actions `run` steps for `node --test`, `python -m unittest`,
   or a Python script that calls `unittest.main()` in its main guard. A
-  workflow can declare these directly or through `uv run`.
+  workflow can declare these directly or through `uv run`. If neither a manifest nor
+  a workflow declares a test, a standalone test file can identify its own runner
+  through a `unittest.main()` entry point or a literal JavaScript import or
+  require of `node:test`. The evidence path identifies the source of each declaration.
 - `capabilities`: what the harness gets from the repository: MCP configs,
   Claude Code hooks of any type (`command`, `http`, `prompt`, `agent`) and
   plugins, settings commands (`statusLine`, `apiKeyHelper`),

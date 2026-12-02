@@ -281,7 +281,7 @@ def detect_checks(scan: Scan) -> list[Check]:
     found += _cmake(scan) + _bazel(scan) + _gradle(scan) + _maven(scan) + _dotnet(scan) + _autotools(scan)
     found += _pre_commit(scan)
     if not any(check.kind == "test" for check in found):
-        found.extend(Check(ecosystem, "test", "declared", workflow, name, directory)
-                     for ecosystem, workflow, name, directory in test_runners(scan))
+        found.extend(Check(ecosystem, "test", "declared", evidence, name, directory)
+                     for ecosystem, evidence, name, directory in test_runners(scan, roots))
     return sorted(dict.fromkeys(found), key=lambda c: (c.directory != ".", c.directory, ECOSYSTEMS.index(c.ecosystem),
                                                         KINDS.index(c.kind), c.evidence, c.name or ""))

@@ -16,10 +16,11 @@ from __future__ import annotations
 
 import re
 import shlex
+from itertools import pairwise
 from pathlib import Path
 from typing import Optional
 
-from dokimi.code_spans import CodeSpan, replace_code_spans
+from dokimi.code_spans import CodeSpan, iter_code_spans, replace_code_spans
 
 from .paths import _exists, _in_checkout, _resolved
 
@@ -188,3 +189,44 @@ def path_missing(
                 f"{text!r} (in {raw!r}) names no file in the skill directory{from_root}; add the file or fix the path"
             )
     return findings
+
+_SIBLING_OWNER = re.compile(r"[ \t]+skill(?:[’']s|[ \t]*,[ \t]+its)[ \t]+", re.I)
+_SKILL_NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+
+
+def _sibling_file(skill_dir: Path, root: Path, owner: str, ref: str) -> Optional[Path]:
+    """A target explicitly attributed to a sibling skill, within a verified in-checkout bundle."""
+    if len(owner) > 64 or not _SKILL_NAME.fullmatch(owner) or not _BARE_FILE.fullmatch(ref):
+        return None
+    sibling = _in_checkout(skill_dir.parent / owner, root)
+    if sibling is None:
+        return None
+    marker = _in_checkout(sibling / "SKILL.md", sibling)
+    if marker is None or not marker.is_file():
+        return None
+    return _in_checkout(sibling / ref, sibling)
+
+
+def sibling_input_paths(view: list[tuple[int, str]], skill_dir: Path, root: Path) -> list[tuple[int, str]]:
+    """Remove explicitly sibling-owned file spans from the local check and return missing sibling files by line."""
+    missing = []
+    for index, (number, line) in enumerate(view):
+        if "skill" not in line.lower():
+            continue
+        pieces: list[str] = []
+        end = 0
+        for owner, path in pairwise(iter_code_spans(line, not_after="\\")):
+            if not _SIBLING_OWNER.fullmatch(line[owner.end():path.start()]):
+                continue
+            name, ref = owner.group(2), path.group(2)
+            target = _sibling_file(skill_dir, root, name, ref)
+            if target is None:
+                continue
+            pieces.append(line[end:path.start()])
+            pieces.append(" " * (path.end() - path.start()))
+            end = path.end()
+            if not _exists(target):
+                missing.append((number, f"{ref!r} names no file in the referenced sibling skill {name!r}; fix the path"))
+        if pieces:
+            view[index] = (number, "".join(pieces) + line[end:])
+    return missing
