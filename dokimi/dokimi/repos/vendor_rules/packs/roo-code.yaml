@@ -1,0 +1,105 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
+schema: vendor_rules.v1
+vendor: roo-code
+cadence_days: 28
+change_dates: 1
+sources:
+  roo:
+    url: https://raw.githubusercontent.com/RooCodeInc/Roo-Code-Docs/main/docs/features/custom-instructions.md
+    format: text
+    selector: Preferred\ Method:\ Dire|`\.roo/rules\-\{modeSlug\}|Fallback\ Method:\ Singl|^#{1,3} .*?(?:skill|rule|instruction|manifest|format|discovery|frontmatter|guideline|memory|precedence)
+    sha256: 25ec8b0743a0e6a4ef71c7158397521fbba794ec10e8f236f49f1bb66c5c4650
+    passages:
+    - '# Custom Instructions'
+    - '* **Preferred Method: Directory (`.roo/rules/`)**'
+    - '* **Fallback Method: Single File (`.roorules`)**'
+    - '* **Preferred Method: Directory (`.roo/rules-{modeSlug}/`)**'
+    - '* **Fallback Method: Single File (`.roorules-{modeSlug}`)**'
+    - '## What Are Custom Instructions?'
+    - '## Setting Custom Instructions'
+    - '### Global Custom Instructions'
+    - '### Global Rules Directory'
+    - '# TypeScript Code Mode Rules'
+    - '### Workspace-Level Instructions'
+    - '* **Preferred Method: Directory-Based (`.roo/rules/`)**'
+    - '* **Preferred Method: Directory-Based (`.roo/rules-{modeSlug}/`)**'
+    - '* Create a directory named `.roo/rules-{modeSlug}/` (e.g., `.roo/rules-docs-writer/`) in your workspace root.'
+    - '* If `.roo/rules-{modeSlug}/` doesn''t exist or is empty, Roo Code looks for a single `.roorules-{modeSlug}`
+      file (e.g., `.roorules-code`) in the workspace root.'
+    - '## How Instructions are Combined'
+    - '# Rules from rules-{modeSlug} directories:'
+    - '# Rules from .roorules-{modeSlug}:'
+    - '# Rules from .rooignore:'
+    - '# Agent Rules Standard (AGENTS.md):'
+    - '# Rules from rules directories:'
+    - '# Rules from .roorules:'
+    - '## Rules about .rules files'
+    - '* **File Location:** The preferred method uses directories within `.roo/` (`.roo/rules/` and `.roo/rules-{modeSlug}/`).
+      The fallback method uses single files (`.roorules` and `.roorules-{modeSlug}`) located directly in the workspace
+      root.'
+    - '## Examples of Custom Instructions'
+  mode:
+    url: https://raw.githubusercontent.com/RooCodeInc/Roo-Code-Docs/main/docs/features/custom-modes.mdx
+    format: text
+    selector: project\-specific\ `\.roo|^#{1,3} .*?(?:skill|rule|instruction|manifest|format|discovery|frontmatter|guideline|memory|precedence)
+    sha256: 7db4c6ec36f7f6e5388198397f13061b37ac7ce46ef81ac4e8e5885065699e9a
+    passages:
+    - '### Exported YAML file format:'
+    - '- The rules are still preserved. They are stored in a global `rules-{slug}` folder in your user home directory
+      (e.g., `~/.roo/rules-my-custom-mode/`) instead of the project-specific `.roo` folder.'
+    - '### Benefits of YAML Format'
+    - '### Migration to YAML Format'
+    - '* **No automatic startup migration:** Unlike global modes, project-specific `.roomodes` files are not automatically
+      converted from JSON to YAML when Roo Code starts. Manual conversion is required for existing JSON `.roomodes`
+      files.'
+    - '## Mode-Specific Instructions via Files/Directories'
+    - '## Configuration Precedence'
+    - '### Mode Deletion and Rules'
+    - '### Global Rules Directory'
+rules:
+- id: project
+  pattern: \.roo/rules/.+\.(?:md|txt)
+  scope: root
+  activation: always
+  source: roo
+  quote: 'Preferred Method: Directory (`.roo/rules/`)'
+  verified: '2026-12-02'
+  applies_to: Roo Code final documented VS Code release series · docs 908bf6338075
+- id: mode
+  pattern: \.roo/rules-(?P<mode>[^/]+)/.+\.(?:md|txt)
+  scope: mode-specific
+  activation: mode-scoped
+  source: roo
+  quote: '`.roo/rules-{modeSlug}/`'
+  verified: '2026-12-02'
+  applies_to: Roo Code final documented VS Code release series · docs 908bf6338075
+  directory: parent
+- id: fallback
+  pattern: \.roorules
+  scope: legacy
+  activation: always
+  source: roo
+  quote: 'Fallback Method: Single File (`.roorules`)'
+  verified: '2026-12-02'
+  applies_to: Roo Code final documented VS Code release series · docs 908bf6338075
+  advice: Use the project .roo/rules/ directory when maintaining a Roo Code workspace.
+- id: legacy-mode
+  pattern: \.roorules-(?P<mode>[^/]+?)(?:\.(?:md|txt))?
+  scope: mode-specific
+  activation: mode-scoped
+  source: roo
+  quote: 'Fallback Method: Single File (`.roorules-{modeSlug}`)'
+  verified: '2026-12-02'
+  applies_to: Roo Code final documented VS Code release series · docs 908bf6338075
+  legacy: true
+- id: mode-config
+  pattern: \.roomodes
+  scope: mode-specific
+  activation: mode-scoped
+  source: mode
+  quote: project-specific `.roomodes` files
+  verified: '2026-12-02'
+  applies_to: Roo Code final documented VS Code release series · docs d24fcf9300fc
+target_pattern: \.roo.*

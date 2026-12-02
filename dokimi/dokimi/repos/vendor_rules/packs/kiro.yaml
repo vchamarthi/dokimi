@@ -1,0 +1,62 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
+schema: vendor_rules.v1
+vendor: kiro
+cadence_days: 7
+change_dates: 6
+sources:
+  kiro:
+    url: https://kiro.dev/docs/steering/
+    format: html
+    selector: AGENTS\.md\ files\ are\ al|fileMatchPattern
+    sha256: 03f928279506dd31e1c53822f244f34efd6079202b297e2f4515d6cf7a3c024e
+    passages:
+    - AGENTS.md files are also discovered in subdirectories throughout your workspace. This lets you place an AGENTS.md
+      next to the code it describes — for example, one in services/api/ and another in packages/ui/ — and each is
+      loaded as steering context alongside your other steering files.
+    - 'fileMatchPattern: "components/**/*.tsx"'
+    - 'fileMatchPattern: ["**/*.ts", "**/*.tsx", "**/tsconfig.*.json"]'
+  kskill:
+    url: https://kiro.dev/docs/skills/
+    format: html
+    selector: skill\ wins\ over\ an
+    sha256: 13afd3cce11deb4e9488e971c2ae625db708fd070a81bf7eddd5fd9efe1eb1b9
+    passages:
+    - In Kiro CLI 3.7.1 or later, Kiro also loads skills from .agents/skills/ in the workspace and ~/.agents/skills/
+      in your home directory. Within one scope, a .kiro/skills/ skill wins over an .agents/skills/ skill with the
+      same name.
+rules:
+- id: agents
+  pattern: (?:(?P<parent>.+)/)?AGENTS\.md
+  scope: root
+  activation: always
+  source: kiro
+  quote: AGENTS.md files are also discovered in subdirectories
+  verified: '2026-12-02'
+  applies_to: Kiro IDE 1.4+; CLI differences noted in steering docs
+  nested: true
+- id: steering
+  pattern: \.kiro/steering/.+\.md
+  scope: unknown
+  activation: unknown
+  source: kiro
+  quote: fileMatchPattern
+  verified: '2026-12-02'
+  applies_to: Kiro IDE 1.4+; CLI differences noted in steering docs
+  when_field:
+    inclusion: fileMatch
+  fields:
+  - fileMatchPattern
+  list_fields:
+  - fileMatchPattern
+- id: skill
+  pattern: \.(?:kiro|agents)/skills/[^/]+/SKILL\.md
+  scope: capability
+  activation: on-demand
+  source: kskill
+  quote: skill wins over an
+  verified: '2026-12-02'
+  applies_to: Kiro IDE 1.4+; CLI differences noted in steering docs
+  directory: parent
+target_pattern: \.kiro/.*

@@ -1,0 +1,72 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
+schema: vendor_rules.v1
+vendor: gemini
+cadence_days: 7
+change_dates: 7
+sources:
+  gem:
+    url: https://raw.githubusercontent.com/google-gemini/gemini-cli/main/docs/cli/gemini-md.md
+    format: text
+    selector: Context\ files,\ which\ u|^#{1,3} .*?(?:skill|rule|instruction|manifest|format|discovery|frontmatter|guideline|memory|precedence)
+    sha256: a59af3f536004b3505fb8a19a091ff22f2fd72b9ab49a66ad090b2cc5f9a773c
+    passages:
+    - Context files, which use the default name `GEMINI.md`, are a powerful feature
+    - '## General Instructions'
+    - '## Manage context with the `/memory` command'
+  gskill:
+    url: https://raw.githubusercontent.com/google-gemini/gemini-cli/main/docs/cli/using-agent-skills.md
+    format: text
+    selector: Located\ in\ `\.gemini/sk|^#{1,3} .*?(?:skill|rule|instruction|manifest|format|discovery|frontmatter|guideline|memory|precedence)
+    sha256: 0967cdaa44dcd71c768eb9885aa8c1658a2ad80286d50916044e9216c8e6ad70
+    passages:
+    - '# Managing Agent Skills'
+    - '## Discovery tiers'
+    - '4. **Workspace Skills**: Located in `.gemini/skills/` or the `.agents/skills/`'
+    - '### Install a skill'
+    - '### Uninstall a skill'
+  ext:
+    url: https://raw.githubusercontent.com/google-gemini/gemini-cli/main/docs/extensions/reference.md
+    format: text
+    selector: must\ have\ a\ `gemini\-ex|^- `(?:name|version)`:|^#{1,3} .*?(?:skill|rule|instruction|manifest|format|discovery|frontmatter|guideline|memory|precedence)
+    sha256: 4fa95971d7b7a00a212dfdb5632661e430a76e49b1fc015c71c86af9dc0b6452
+    passages:
+    - '## Extension format'
+    - must have a `gemini-extension.json` file in its root directory.
+    - '- `name`: The name of the extension. This is used to uniquely identify the'
+    - '- `version`: The version of the extension.'
+    - '- `name`: The setting''s display name.'
+    - '### Agent skills'
+rules:
+- id: context
+  pattern: (?:.+/)?GEMINI\.md
+  scope: root
+  activation: always
+  source: gem
+  quote: Context files, which use the default name `GEMINI.md`
+  verified: '2026-12-02'
+  applies_to: Gemini CLI main docs · docs 93844dfa10f6
+  nested: true
+- id: skill
+  pattern: \.(?:gemini|agents)/skills/[^/]+/SKILL\.md
+  scope: capability
+  activation: on-demand
+  source: gskill
+  quote: Located in `.gemini/skills/` or the `.agents/skills/`
+  verified: '2026-12-02'
+  applies_to: Gemini CLI main docs · docs 778da08ee1ec
+  directory: parent
+- id: extension
+  pattern: gemini-extension\.json
+  scope: capability
+  activation: on-demand
+  source: ext
+  quote: must have a `gemini-extension.json` file in its root directory.
+  verified: '2026-12-02'
+  applies_to: Gemini CLI main docs · docs 60f8082b14ff
+  syntax: json
+  fields:
+  - name
+  - version
+target_pattern: (?:.*/)?(?:GEMINI\.md|gemini-extension\.json|\.gemini/.*)

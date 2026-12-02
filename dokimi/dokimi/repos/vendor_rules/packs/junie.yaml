@@ -1,0 +1,53 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
+schema: vendor_rules.v1
+vendor: junie
+cadence_days: 28
+change_dates: 2
+sources:
+  junie:
+    url: https://junie.jetbrains.com/docs/guidelines-and-memory.html
+    format: html
+    selector: \.junie/AGENTS\.md|\.junie/playbook\.md|legacy\ format\ for\ guid
+    sha256: 557df7c1fd857d4223cf0781bb440ff63f9c4783ca5260503f03b16e81ecb23d
+    passages:
+    - Additionally, Junie CLI checks for any guidelines or memory files from other AI agents when it opens the project
+      for the first time. If such files are detected, it will suggest importing the instructions into .junie/AGENTS.md.
+    - .junie/AGENTS.md file in the project root.
+    - AGENTS.md file in the project root, combined with .junie/playbook.md and every .junie/rules/*.md file, if
+      present.
+    - .junie/guidelines.md file or .junie/guidelines/ folder – Junie's legacy format for guidelines (still supported).
+    - In addition to project-level guidelines, Junie CLI also supports global guidelines from ~/.junie/AGENTS.md.
+      On Windows, the global guidelines path is &#37;USERPROFILE&#37;\.junie\AGENTS.md. This file lets you define
+      personal preferences or organization-wide rules that apply to all your projects without duplicating them in
+      every repository.
+rules:
+- id: preferred
+  pattern: \.junie/AGENTS\.md
+  scope: root
+  activation: always
+  source: junie
+  quote: .junie/AGENTS.md
+  verified: '2026-12-02'
+  applies_to: Junie CLI rolling guidelines reference (unversioned source)
+- id: project
+  pattern: AGENTS\.md
+  scope: root
+  activation: always
+  source: junie
+  quote: .junie/playbook.md
+  verified: '2026-12-02'
+  applies_to: Junie CLI rolling guidelines reference (unversioned source)
+  unless:
+  - .junie/AGENTS.md
+- id: legacy
+  pattern: \.junie/guidelines(?:\.md|/.+\.md)
+  scope: legacy
+  activation: always
+  source: junie
+  quote: legacy format for guidelines
+  verified: '2026-12-02'
+  applies_to: Junie CLI rolling guidelines reference (unversioned source)
+  advice: Prefer .junie/AGENTS.md for new Junie CLI project guidelines.
+target_pattern: \.junie/.*

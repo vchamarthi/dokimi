@@ -25,7 +25,7 @@ from dokimi.repos.source import RepoTree, SourceError
 from .checks import KINDS, detect_checks, package_json_unreadable
 from .files import LARGE_BYTES, inventory, sizes
 from .instructions import LARGE_INSTRUCTION_BYTES, Instruction, detect_instructions
-from .instructions import RULES as INSTRUCTION_RULES
+from ..vendor_rules import matches
 from . import structure as S
 from .risks import (
     detect_capabilities,
@@ -122,9 +122,7 @@ def _read_sizes(tree: RepoTree, files: list[str],
     directory), each with the reason (#1329)."""
     out = None if size_of is None else dict(size_of)
     unusable: dict[str, str] = {}
-    for path in files:
-        if not any(rule.match(path) for rule in INSTRUCTION_RULES):
-            continue
+    for path in dict.fromkeys(path for path, _, _ in matches(files)):
         try:
             target = tree.resolve(path)
         except SourceError as exc:

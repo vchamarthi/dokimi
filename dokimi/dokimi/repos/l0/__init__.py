@@ -12,8 +12,10 @@ payload. No LLM call, no network beyond fetching the snapshot.
 from __future__ import annotations
 
 import posixpath
+from datetime import date
 from typing import Any
 
+from ..vendor_rules.scan import scan_rules
 from ..manifest import RepoManifest, match_glob
 from ..source import RepoTree, SourceError
 from ..static import STATUS_CLASSES, check_static, status_class
@@ -126,6 +128,7 @@ def scan_repo(tree: RepoTree, manifest: RepoManifest, static: dict[str, Any] | N
         "files": files,
         "adapters": adapters,
         "adapters_detected": detected,
+        "vendor_rules": scan_rules(tree, manifest.source_url, date.today()),
         "counts": _counts(claims),
         "by_source": {"framework": _counts(framework),
                       "repository": None if static_info is None else _counts(repository)},

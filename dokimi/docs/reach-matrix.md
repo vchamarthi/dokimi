@@ -46,7 +46,7 @@ at the root or in subdirectories.
 | `claude-imports-agents` | `CLAUDE.md` containing `@AGENTS.md` | a Claude Code `@` import is followed; Codex does not read `CLAUDE.md` |
 | `override-file` | `AGENTS.md` beside `AGENTS.override.md` | Codex uses the override in place of `AGENTS.md` |
 | `subtree-claude-shadow` | `sub/AGENTS.md` beside `sub/CLAUDE.md` | a directory's `CLAUDE.md` shadows its `AGENTS.md` in Claude Code |
-| `large-file` | a root `AGENTS.md` of about 40 KB | the size cap; the docs give no cut-off for Claude Code, and 32 KiB for Codex. A file cut at the cap reads as `unknown` |
+| `large-file` | a root `AGENTS.md` of about 40 KB | the size cap; Claude documents a 4 MiB CLAUDE.md ceiling; Codex defaults to 32 KiB across the instruction chain. A file cut at the cap reads as `unknown` |
 | `symlinked-file` | `CLAUDE.md` as a symbolic link to `AGENTS.md` | how a link is named and read; the docs do not say |
 
 The fixtures are plain directories. `guidance.yaml` next to them is a `repo_manifest.v1` that names every
@@ -55,8 +55,7 @@ own profile names. Each fixture holds only guidance files: no tasks and no code.
 
 ## Where the documented states come from
 
-`data/reach-conformance/expectations.yaml` (`reach_conformance.v1`) holds, for each case and harness, the
-documented state of each file in each scenario, and a `why` in words. The sources are the vendor pages:
+`data/reach-conformance/expectations.yaml` indexes fixture summaries. The vendor packs supply each harness’s documented states and rationale. The sources are the vendor pages:
 
 - Claude Code: `code.claude.com/docs/en/memory`, the "AGENTS.md" and "How CLAUDE.md files load" sections.
 - Codex: `learn.chatgpt.com/docs/agent-configuration/agents-md`, and the `project_doc_max_bytes` and
@@ -168,3 +167,19 @@ job in the workflow. Its documented states go in `expectations.yaml` with the ve
 Both schemas are versioned (`reach_conformance.v1`, `reach_matrix.v1`). Compatible widening may edit the existing
 version; breaking changes require a new version, updating `SCHEMA_VERSIONS` and retaining the old version in
 `SUPERSEDED_VERSIONS` (`dokimi/artifacts.py`).
+
+## Reviewing the vendor rulebook
+
+The installed package contains one YAML pack per vendor or standard. Each matching rule references a source URL,
+a short quotation, its verification date and its applicable documentation or release. Repository scans list
+compatible vendors, checked files, suggestions and source links. A shared file can match several vendors. Catalog
+requirements apply only when the manifest identifies the catalog repository. Findings are advisory. A rule older
+than its measured review interval reports `unverified since` with the last accepted date.
+
+Run `dokimi rules refresh` to print a unified patch, or `dokimi rules refresh --vendor codex` for one pack.
+The command fetches the configured sources and compares normalized content hashes and selected passages.
+It proposes evidence, verification dates and any values with explicit extraction patterns. A changed passage
+can require a human edit to the matching pattern, validation or reach expectation. A missing section or failed
+fetch reports an error. Review the patch and diagnostic output, reconcile the rules and run the tests before
+applying the reviewed changes. Scheduled runs on the fork use `--due` to select a daily, seven-day or
+28-day interval and upload the patch and diagnostics. GitHub runs schedules from the default branch.

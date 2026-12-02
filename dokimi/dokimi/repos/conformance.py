@@ -98,6 +98,15 @@ def load_expectations(path: Path) -> dict[str, Any]:
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
     except (OSError, ValueError, yaml.YAMLError) as exc:
         raise ConformanceError(f"{path}: {exc}") from exc
+    if isinstance(data, dict) and data.get("vendor_rulebook") is True:
+        from .vendor_rules import rules
+
+        data.pop("vendor_rulebook")
+        for rule in rules():
+            for case, expectations in rule.data.get("reach", {}).items():
+                if case not in data.get("cases", {}):
+                    raise ConformanceError(f"{path}: missing fixture summary for {case}")
+                data["cases"][case][rule.vendor] = expectations
     errors = schema_errors(SCHEMA_EXPECTATIONS, data)
     if errors:
         raise ConformanceError(f"{path}: " + "; ".join(errors))

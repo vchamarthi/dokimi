@@ -1,0 +1,132 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
+schema: vendor_rules.v1
+vendor: github-copilot
+cadence_days: 7
+change_dates: 9
+sources:
+  ghag:
+    url: https://raw.githubusercontent.com/github/docs/main/data/reusables/copilot/custom-instructions-agents.md
+    format: text
+    selector: the\ nearest\ `AGENTS\.md|^#{1,3} .*?(?:skill|rule|instruction|manifest|format|discovery|frontmatter|guideline|memory|precedence)
+    sha256: 711b27d0a948f63791c163eae00a76b05a0e68d277d233d176f62894e3735298
+    passages:
+    - You can create one or more `AGENTS.md` files, stored anywhere within the repository. When {% data variables.product.prodname_copilot_short
+      %} is working, the nearest `AGENTS.md` file in the directory tree will take precedence. For more information,
+      see the [agentsmd/agents.md repository](https://github.com/agentsmd/agents.md).
+  ghcli:
+    url: https://raw.githubusercontent.com/github/docs/main/content/copilot/how-tos/copilot-cli/customize-copilot/add-custom-instructions.md
+    format: text
+    selector: also\ uses\ `\.claude/CLA|In\ the\ root\ of\ your\ re|^#{1,3} .*?(?:skill|rule|instruction|manifest|format|discovery|frontmatter|guideline|memory|precedence)
+    sha256: d5884f80b1e95f51c0cc51ad1b3dd523aeac094a7ee8d8211cd32104314769c3
+    passages:
+    - '## Types of custom instructions'
+    - '| `CLAUDE.md` | Agent instructions, discovered in the standard locations. {% data variables.copilot.copilot_cli_short
+      %} also uses `.claude/CLAUDE.md`. |'
+    - '## How multiple instruction files interact'
+    - '## Creating repository-wide custom instructions'
+    - 1. In the root of your repository, create a file named `.github/copilot-instructions.md`.
+    - '## Creating path-specific custom instructions'
+    - '## Custom instructions in use'
+  ghpath:
+    url: https://raw.githubusercontent.com/github/docs/main/data/reusables/copilot/custom-instructions-path.md
+    format: text
+    selector: create\ a\ frontmatter\ b|^#{1,3} .*?(?:skill|rule|instruction|manifest|format|discovery|frontmatter|guideline|memory|precedence)
+    sha256: 10eadab69d7bda60df80c787f3c933d36adea855d1dd5b282e223401ea5665b9
+    passages:
+    - 1. At the start of the file, create a frontmatter block containing the `applyTo` keyword. Use glob syntax
+      to specify what files or directories the instructions apply to.
+  ghagent:
+    url: https://raw.githubusercontent.com/microsoft/vscode-docs/main/docs/agent-customization/custom-agents.md
+    format: text
+    selector: save\ it\ as\ `\.github/ag|^#{1,3} .*?(?:skill|rule|instruction|manifest|format|discovery|frontmatter|guideline|memory|precedence)
+    sha256: dc0e8396f500649d0f252fd44ce0adc15b57d2222b26d204db188cbbbcd522ea
+    passages:
+    - 'If you prefer to create the file directly, save it as `.github/agents/reviewer.agent.md`, creating the folders
+      if needed. You can also run **Chat: New Custom Agent** or ask an agent to generate a starter file. Review
+      generated instructions and tool choices before using them.'
+    - '## Write effective agent instructions'
+  prompt:
+    url: https://raw.githubusercontent.com/microsoft/vscode-docs/main/docs/agent-customization/prompt-files.md
+    format: text
+    selector: Prompt\ files\ are\ Markd|^#{1,3} .*?(?:skill|rule|instruction|manifest|format|discovery|frontmatter|guideline|memory|precedence)
+    sha256: ca603b43e0d87754a8f795de6fe3bd600686a288f3539c40ad9c01643681de2c
+    passages:
+    - '### File format'
+    - 'Prompt files are Markdown files with the `.prompt.md` extension. The optional YAML frontmatter header configures
+      the prompt''s behavior:'
+  ghskill:
+    url: https://raw.githubusercontent.com/github/docs/main/content/copilot/concepts/customizations/agent-skills.md
+    format: text
+    selector: Project\ skills,\ stored|^#{1,3} .*?(?:skill|rule|instruction|manifest|format|discovery|frontmatter|guideline|memory|precedence)
+    sha256: a234930e4e606ce3486542bdab235fb42ef36544f86a793140462e9ba04ae7b5
+    passages:
+    - '## About agent skills'
+    - '## Where you can use agent skills'
+    - '## Finding and storing skills'
+    - '* Project skills, stored in your repository (`.github/skills`, `.claude/skills`, or `.agents/skills`)'
+rules:
+- id: agents
+  pattern: (?:(?P<parent>.+)/)?AGENTS\.md
+  scope: root
+  activation: always
+  source: ghag
+  quote: the nearest `AGENTS.md` file in the directory tree will take precedence.
+  verified: '2026-12-02'
+  applies_to: Copilot CLI, code review, or VS Code Local as identified in the source · docs ff24863bc3c3
+  nested: true
+- id: cli-memory
+  pattern: (?:CLAUDE|GEMINI)\.md|\.claude/CLAUDE\.md
+  scope: root
+  activation: always
+  source: ghcli
+  quote: also uses `.claude/CLAUDE.md`.
+  verified: '2026-12-02'
+  applies_to: Copilot CLI, code review, or VS Code Local as identified in the source · docs eac8d0e32f59
+- id: repository
+  pattern: \.github/copilot-instructions\.md
+  scope: root
+  activation: always
+  source: ghcli
+  quote: In the root of your repository, create a file named `.github/copilot-instructions.md`.
+  verified: '2026-12-02'
+  applies_to: Copilot CLI, code review, or VS Code Local as identified in the source · docs eac8d0e32f59
+- id: path-instructions
+  pattern: \.github/instructions/.+\.instructions\.md
+  scope: path-specific
+  activation: path-scoped
+  source: ghpath
+  quote: create a frontmatter block containing the `applyTo` keyword
+  verified: '2026-12-02'
+  applies_to: Copilot CLI, code review, or VS Code Local as identified in the source · docs a31ee09ca842
+  fields:
+  - applyTo
+- id: custom-agent
+  pattern: \.github/agents/.+\.agent\.md
+  scope: capability
+  activation: manual
+  source: ghagent
+  quote: save it as `.github/agents/reviewer.agent.md`
+  verified: '2026-12-02'
+  applies_to: Copilot CLI, code review, or VS Code Local as identified in the source · docs 591770ca239d
+  directory: parent
+- id: prompt
+  pattern: \.github/prompts/.+\.prompt\.md
+  scope: capability
+  activation: manual
+  source: prompt
+  quote: Prompt files are Markdown files with the `.prompt.md` extension.
+  verified: '2026-12-02'
+  applies_to: Copilot CLI, code review, or VS Code Local as identified in the source · docs 591770ca239d
+  note: Use the VS Code Local harness to run a prompt file.
+- id: skill
+  pattern: \.(?:github|claude|agents)/skills/[^/]+/SKILL\.md
+  scope: capability
+  activation: on-demand
+  source: ghskill
+  quote: Project skills, stored in your repository
+  verified: '2026-12-02'
+  applies_to: Copilot CLI, code review, or VS Code Local as identified in the source · docs 8e7396e5e2e0
+  directory: parent
+target_pattern: \.github/.+

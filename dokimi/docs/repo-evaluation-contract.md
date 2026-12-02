@@ -3063,3 +3063,7 @@ jobs:
 
 dokimi runs the workflow on its own `.agent-eval/` (`repo-eval-self.yml`), with
 the commit under test as `dokimi-ref`, and its own repository for both repository inputs.
+
+Repository scans also match files against the installed [vendor rulebook](reach-matrix.md#reviewing-the-vendor-rulebook).
+The optional `vendor_rules` section lists compatible vendors and their per-file suggestions with source links.
+The accepted pack supplies the verification dates and default budgets. This advisory section does not change the L0 gate.

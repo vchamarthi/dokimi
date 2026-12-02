@@ -1,0 +1,43 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
+schema: vendor_rules.v1
+vendor: agent-skills
+cadence_days: 7
+change_dates: 5
+sources:
+  spec:
+    url: https://raw.githubusercontent.com/agentskills/agentskills/main/docs/specification.mdx
+    format: text
+    selector: The\ `SKILL\.md`\ file\ mu|^\| `(?:name|description|compatibility|metadata)`|^#{1,3} .*?(?:skill|rule|instruction|manifest|format|discovery|frontmatter|guideline|memory|precedence)
+    sha256: cda8e07211a6d92268631fd15438fe0d29b5a27812399b5df853c437c3743587
+    passages:
+    - '## `SKILL.md` format'
+    - The `SKILL.md` file must contain YAML frontmatter followed by Markdown content.
+    - '### Frontmatter'
+    - '| `name` | Yes | Max 64 characters. Lowercase letters, numbers, and hyphens only. Must not start or end with
+      a hyphen. |'
+    - '| `description` | Yes | Max 1024 characters. Non-empty. Describes what the skill does and when to use it.
+      |'
+    - '| `compatibility` | No | Max 500 characters. Indicates environment requirements (intended product, system
+      packages, network access, etc.). |'
+    - '| `metadata` | No | Arbitrary key-value mapping for additional metadata (a map from string keys to string
+      values). |'
+rules:
+- id: skill
+  pattern: (?:.+/)?SKILL\.md
+  scope: capability
+  activation: on-demand
+  source: spec
+  quote: The `SKILL.md` file must contain YAML frontmatter followed by Markdown content.
+  verified: '2026-12-02'
+  applies_to: Open Agent Skills specification · docs 217be548739f
+  directory: parent
+  fields:
+  - name
+  - description
+  match_name: true
+  limits:
+    name: 64
+    description: 1024
+  standard: true

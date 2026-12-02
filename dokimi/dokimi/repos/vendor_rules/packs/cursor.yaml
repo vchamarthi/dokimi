@@ -1,0 +1,146 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
+schema: vendor_rules.v1
+vendor: cursor
+cadence_days: 7
+change_dates: 3
+sources:
+  cursor:
+    url: https://cursor.com/docs/rules.md
+    format: text
+    selector: supports\ AGENTS\.md\ in\ |Project\ rules\ live\ in\ |Project\ rules\ must\ use|^#{1,3} .*?(?:skill|rule|instruction|manifest|format|discovery|frontmatter|guideline|memory|precedence)
+    sha256: 4ac334d27950cf72a5d0765aca592349adefc2cd78a227ee0f6e700acfa54250
+    passages:
+    - '# Rules'
+    - '## How rules work'
+    - '## Project rules'
+    - Project rules live in `.cursor/rules` as `.mdc` files and are version-controlled. They are scoped using path
+      patterns, invoked manually, or included based on relevance.
+    - '### Rule file structure'
+    - 'Each rule is an `.mdc` file that you can name anything you want. Project rules must use the `.mdc` extension.
+      A plain `.md` file in `.cursor/rules` is ignored by the rules system because it has no frontmatter to specify
+      `description`, `globs`, and `alwaysApply`. The Terminal UI treats the same directory differently: it reads
+      every `*.md` file in `.grok/rules/`, and reads the `*.md` files in `.cursor/rules/` and `.claude/rules/` for
+      compatibility, loading each one in full every session. So a `.md` file you put in `.cursor/rules` is ignored
+      in the Agents Window and loaded in the Terminal UI, while the `.mdc` rules on this page are the reverse: they
+      drive the Agents Window and the Terminal UI does not read them. Rules you want on both surfaces need a copy
+      in `.grok/rules/` as `*.md`, or their content in an [AGENTS.md](#agentsmd), which both surfaces read. If you
+      prefer plain markdown, use [AGENTS.md](#agentsmd) instead.'
+    - '### Rule anatomy'
+    - '### Referencing files from a rule'
+    - '### Creating a rule'
+    - '## How rules differ on the two surfaces'
+    - '### What to avoid in rules'
+    - '## Rule file format'
+    - '## Team rules'
+    - '### Managing team rules'
+    - '### Format and how team rules are applied'
+    - '## Importing rules from a repository'
+    - Grok Build supports AGENTS.md in the project root and subdirectories.
+    - '# Project Instructions'
+    - '## User rules'
+  curskill:
+    url: https://cursor.com/docs/skills.md
+    format: text
+    selector: '`\.agents/skills/`\ and\ |^#{1,3} .*?(?:skill|rule|instruction|manifest|format|discovery|frontmatter|guideline|memory|precedence)'
+    sha256: d831765f59895d6d47a251ba2f369b74c6d9843cd9e7df484631fcfde500ce73
+    passages:
+    - '# Agent skills'
+    - '## What are skills?'
+    - '## How skills work'
+    - '## Built-in Grok Build skills'
+    - '## Skill directories'
+    - '### Where each surface looks for skills'
+    - '| Project | `.agents/skills/` and `.cursor/skills/` | `./.grok/skills/`, plugin skills, and `[skills] paths`
+      |'
+    - '### Nested skill directories'
+    - '## SKILL.md file format'
+    - '# My Skill'
+    - '## Instructions'
+    - '### Frontmatter fields'
+    - '## Scoping a skill to specific files'
+    - '## Using a skill as a custom mode'
+    - '## Including scripts in skills'
+    - '## Viewing skills'
+    - '## Use personal skills with Cloud Agents'
+    - '### Sync your skills'
+    - '## Installing skills from a repository'
+    - '## Migrating rules and commands to skills'
+  clegacy:
+    url: https://docs.grok.com/build/agents-window/help/customization/rules.md
+    format: text
+    selector: The\ `\.cursorrules`\ fil|^#{1,3} .*?(?:skill|rule|instruction|manifest|format|discovery|frontmatter|guideline|memory|precedence)
+    sha256: 01724ed0867b7035f7966d5aab913c1f9d2fe1a61af2082f838a162e270a1330
+    passages:
+    - '# How do I write rules for agent?'
+    - '## What is a rule?'
+    - '## How do I create a project rule?'
+    - '## How do I set up user rules?'
+    - '# Project instructions'
+    - '## What are good practices for writing rules?'
+    - '## How do I organize rule files?'
+    - '## Where are rules stored?'
+    - '## How do team rules work?'
+    - '## How do I migrate from .cursorrules?'
+    - 'The `.cursorrules` file in your project root is legacy and will be deprecated. To migrate:'
+    - 4. Delete the `.cursorrules` file from your project root
+    - '## How do rules with the same name in different folders work?'
+    - '## What if a rule doesn''t seem to apply?'
+rules:
+- id: agents
+  pattern: (?:(?P<parent>.+)/)?AGENTS\.md
+  scope: root
+  activation: always
+  source: cursor
+  quote: supports AGENTS.md in the project root and subdirectories.
+  verified: '2026-12-02'
+  applies_to: Cursor Agents Window (Grok Build docs); legacy Cursor rules (unversioned source)
+  nested: true
+- id: project-rule
+  pattern: \.cursor/rules/.+\.mdc
+  scope: unknown
+  activation: unknown
+  source: cursor
+  quote: Project rules live in `.cursor/rules` as `.mdc` files
+  verified: '2026-12-02'
+  applies_to: Cursor Agents Window (Grok Build docs); legacy Cursor rules (unversioned source)
+- id: nested-rule
+  pattern: (?P<parent>.+)/\.cursor/rules/.+\.mdc
+  scope: unknown
+  activation: unknown
+  source: cursor
+  quote: Project rules live in `.cursor/rules` as `.mdc` files
+  verified: '2026-12-02'
+  applies_to: Cursor Agents Window (Grok Build docs); legacy Cursor rules (unversioned source)
+  directory: capture
+  note: The documented project rule location is at the root; nested .mdc discovery is unconfirmed.
+- id: wrong-extension
+  pattern: \.cursor/rules/.+\.md
+  scope: unknown
+  activation: unknown
+  source: cursor
+  quote: Project rules must use the `.mdc` extension.
+  verified: '2026-12-02'
+  applies_to: Cursor Agents Window (Grok Build docs); legacy Cursor rules (unversioned source)
+  advice: Use .mdc and select an activation mode for the Agents Window.
+  recognized: false
+- id: skill
+  pattern: \.(?:cursor|agents)/skills/[^/]+/SKILL\.md
+  scope: capability
+  activation: on-demand
+  source: curskill
+  quote: '`.agents/skills/` and `.cursor/skills/`'
+  verified: '2026-12-02'
+  applies_to: Cursor Agents Window (Grok Build docs); legacy Cursor rules (unversioned source)
+  directory: parent
+- id: legacy
+  pattern: \.cursorrules
+  scope: legacy
+  activation: always
+  source: clegacy
+  quote: The `.cursorrules` file in your project root is legacy
+  verified: '2026-12-02'
+  applies_to: Cursor Agents Window (Grok Build docs); legacy Cursor rules (unversioned source)
+  advice: Move these project instructions into .cursor/rules/ as an .mdc file.
+target_pattern: (?:.*/)?\.cursor(?:/.*|rules)

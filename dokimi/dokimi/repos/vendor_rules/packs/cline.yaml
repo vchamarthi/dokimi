@@ -1,0 +1,123 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
+schema: vendor_rules.v1
+vendor: cline
+cadence_days: 7
+change_dates: 9
+sources:
+  cline:
+    url: https://raw.githubusercontent.com/cline/cline/main/docs/customization/cline-rules.mdx
+    format: text
+    selector: Standard\ format|Both\ directories\ are\ s|\.cursorrules|\.windsurfrules|\.clinerules|^#{1,3} .*?(?:skill|rule|instruction|manifest|format|discovery|frontmatter|guideline|memory|precedence)
+    sha256: bf79707dbea7b8e954a553af6db1fce90752fd1234be9d3b5db88492b04515c9
+    passages:
+    - '## Supported Rule Types'
+    - '| Cline Rules | `.clinerules/`, `.cline/rules/` | Supported workspace rule directories |'
+    - '| Cursor Rules | `.cursorrules` | Automatically detected |'
+    - '| Windsurf Rules | `.windsurfrules` | Automatically detected |'
+    - '| AGENTS.md | `AGENTS.md`, `~/.agents/AGENTS.md` | [Standard format](https://agents.md/) for cross-tool compatibility
+      |'
+    - '## Where Rules Live'
+    - '**Workspace rules** go in `.clinerules/` or `.cline/rules/` at your project root. Both layouts are supported
+      by VS Code, Desktop, and the CLI. Use these for team standards, project-specific constraints, and anything
+      you want to share with collaborators via version control.'
+    - '├── .clinerules/ # Workspace rules'
+    - The example uses `.clinerules/`; you can put the same rule files in `.cline/rules/` instead. Both directories
+      are searched when present, so you do not need to copy rules into both locations. The VS Code Rules panel still
+      creates new workspace rules in `.clinerules/`.
+    - '### Global Rules Directory'
+    - '## Creating Rules'
+    - '### Toggling Rules'
+    - '## Writing Effective Rules'
+    - '# Rule Title'
+    - '# Project Guidelines'
+    - '## Conditional Rules'
+    - '### Writing Conditional Rules'
+    - 'Add YAML frontmatter to the top of any rule file in your `.clinerules/` directory:'
+    - '# React Component Guidelines'
+    - '# .clinerules/frontend.md'
+    - '# Frontend Guidelines'
+    - '# .clinerules/backend.md'
+    - '# Backend Guidelines'
+    - '# .clinerules/testing.md'
+    - '# .clinerules/docs.md'
+    - '# Documentation Guidelines'
+    - '### Combining with Rule Toggles'
+    - '### Tips for Effective Conditional Rules'
+    - .clinerules/
+    - '### Troubleshooting Conditional Rules'
+  cskill:
+    url: https://raw.githubusercontent.com/cline/cline/main/docs/customization/skills.mdx
+    format: text
+    selector: '`name`\ must\ exactly\ ma|^- `description`|^#{1,3} .*?(?:skill|rule|instruction|manifest|format|discovery|frontmatter|guideline|memory|precedence)'
+    sha256: 4a40ebe1bba7c3c7b4f319e46e840e4c7f54ed4421d320695c77269f525bdc5f
+    passages:
+    - '## How Skills Work'
+    - '## Triggering Skills with Slash Commands'
+    - '## Skill Structure'
+    - '# My Skill'
+    - '- `name` must exactly match the directory name'
+    - '- `description` tells Cline when to use this skill (max 1024 characters)'
+    - '## Creating a Skill'
+    - '### Toggling Skills'
+    - '## Writing Your SKILL.md'
+    - '### Keeping Skills Focused'
+    - '## Where Skills Live'
+    - '## Example: Data Analysis Skill'
+rules:
+- id: agents
+  pattern: (?:(?P<parent>.+)/)?AGENTS\.md
+  scope: root
+  activation: always
+  source: cline
+  quote: Standard format
+  verified: '2026-12-02'
+  applies_to: Cline VS Code, CLI and Desktop per the capability documented · docs 6354d209c8e5
+  nested: true
+- id: workspace
+  pattern: \.(?:clinerules|cline/rules)/.+\.(?:txt|md)
+  scope: root
+  activation: unknown
+  source: cline
+  quote: Both directories are searched when present
+  verified: '2026-12-02'
+  applies_to: Cline VS Code, CLI and Desktop per the capability documented · docs 6354d209c8e5
+- id: cursorrules
+  pattern: \.cursorrules
+  scope: legacy
+  activation: always
+  source: cline
+  quote: .cursorrules
+  verified: '2026-12-02'
+  applies_to: Cline VS Code, CLI and Desktop per the capability documented · docs 6354d209c8e5
+- id: windsurfrules
+  pattern: \.windsurfrules
+  scope: legacy
+  activation: always
+  source: cline
+  quote: .windsurfrules
+  verified: '2026-12-02'
+  applies_to: Cline VS Code, CLI and Desktop per the capability documented · docs 6354d209c8e5
+- id: clinerules
+  pattern: \.clinerules
+  scope: legacy
+  activation: always
+  source: cline
+  quote: .clinerules
+  verified: '2026-12-02'
+  applies_to: Cline VS Code, CLI and Desktop per the capability documented · docs 6354d209c8e5
+- id: skill
+  pattern: \.(?:cline|clinerules)/skills/[^/]+/SKILL\.md
+  scope: capability
+  activation: on-demand
+  source: cskill
+  quote: '`name` must exactly match the directory name'
+  verified: '2026-12-02'
+  applies_to: Cline VS Code, CLI and Desktop per the capability documented · docs 6354d209c8e5
+  directory: parent
+  fields:
+  - name
+  - description
+  match_name: true
+target_pattern: \.(?:clinerules|cline)(?:/.*)?

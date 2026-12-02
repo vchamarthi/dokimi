@@ -225,6 +225,14 @@ def _print_scan_text(manifest, payload: dict, out: str | None) -> None:
         print(f"  warning: {warning}")
     if payload["incomplete"]:
         print(f"  incomplete: {'; '.join(payload['incomplete_reasons'])} (repo scan --fail-on fail exits 1)")
+    vendors = payload.get("vendor_rules", {})
+    if vendors.get("targets"):
+        print("  detected guidance formats: " + ", ".join(vendors["targets"]))
+    if vendors.get("compatible_vendors"):
+        print("  compatible vendor formats: " + ", ".join(vendors["compatible_vendors"]))
+    for row in vendors.get("files", ()):
+        for suggestion in row["suggestions"]:
+            print(f"  {row['vendor']} · {row['path']}: {suggestion} ({row['source']})")
     tc = payload["typecheck"]
     if tc is not None:
         where = tc["python"] or "no --python-env: unknown"

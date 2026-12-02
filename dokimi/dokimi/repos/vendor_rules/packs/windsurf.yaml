@@ -1,0 +1,86 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
+schema: vendor_rules.v1
+vendor: windsurf
+cadence_days: 7
+change_dates: 6
+sources:
+  wind:
+    url: https://docs.devin.ai/desktop/devin-local/customizations.md
+    format: text
+    selector: an\ `AGENTS\.md`\ in\ a\ su|the\ legacy\ `\.windsurf/|^#{1,3} .*?(?:skill|rule|instruction|manifest|format|discovery|frontmatter|guideline|memory|precedence)
+    sha256: 4dcf394ab0385f6fedc94359406adff9b262e3664a3f22758405ec251922c123
+    passages:
+    - '## Rules'
+    - '# Project Rules'
+    - '`AGENTS.md`, `AGENTS.local.md` (for personal rules you keep out of version control), and `AGENT.md` are all
+      read as always-on rules. The agent reads them at the workspace root and in each directory between the workspace
+      root and the directory it is working in, so an `AGENTS.md` in a subdirectory gives directory-specific guidance.'
+    - '### Rule files'
+    - The legacy `.windsurf/rules/*.md`, `.windsurf/global_rules.md`, and `.windsurfrules` files are imported by
+      default. Rule files in both `.devin/rules/` and `.windsurf/rules/` load; when both `global_rules.md` files
+      exist, only `.devin/global_rules.md` loads. See [rules and AGENTS.md](https://docs.devin.ai/cli/extensibility/rules.md)
+      for the full file list, the import settings, and rules from other tools.
+    - '## Skills'
+    - '### Creating a skill'
+    - '### Invoking skills'
+    - '### Skill scopes'
+    - '| Workspace | `.devin/skills/<name>/` (`.agents/skills/` and the legacy `.windsurf/skills/` are also read)
+      | Current workspace only. Committed with your repo. |'
+  windrules:
+    url: https://docs.devin.ai/cli/extensibility/rules.md
+    format: text
+    selector: Rule\ files\ in\ `\.devin/|Legacy\ Windsurf\ worksp|^#{1,3} .*?(?:skill|rule|instruction|manifest|format|discovery|frontmatter|guideline|memory|precedence)
+    sha256: 5a7d610f846310bbfac0c5b97bf88f3d18a0dfef1c80cbafea4fd1080c9f7ae9
+    passages:
+    - '# Rules & AGENTS.md'
+    - '# Project Rules'
+    - '## Global Rules'
+    - '# My Global Rules'
+    - '## Personal Rules with AGENTS.local.md'
+    - '# My Personal Rules'
+    - '| `.windsurfrules` | Legacy Windsurf workspace rules |'
+    - '## Rules in the .devin Directory'
+    - '`.devin/` is the preferred location and takes precedence over `.windsurf/`. If both `.devin/global_rules.md`
+      and `.windsurf/global_rules.md` exist, Devin CLI loads only `.devin/global_rules.md`. Rule files in `.devin/rules/`
+      and `.windsurf/rules/` are both loaded.'
+    - '## Rules From Other Tools'
+    - '## Rule Activation Types'
+rules:
+- id: agents
+  pattern: (?:(?P<parent>.+)/)?AGENTS\.md
+  scope: root
+  activation: always
+  source: wind
+  quote: an `AGENTS.md` in a subdirectory gives directory-specific guidance.
+  verified: '2026-12-02'
+  applies_to: Windsurf Cascade compatibility in Devin Local, 3.16 series
+  nested: true
+- id: rules
+  pattern: (?:.+/)?\.(?:devin|windsurf)/rules/.+\.md
+  scope: unknown
+  activation: unknown
+  source: windrules
+  quote: Rule files in `.devin/rules/` and `.windsurf/rules/` are both loaded.
+  verified: '2026-12-02'
+  applies_to: Windsurf Cascade compatibility in Devin Local, 3.16 series
+- id: legacy
+  pattern: \.windsurfrules
+  scope: legacy
+  activation: always
+  source: windrules
+  quote: Legacy Windsurf workspace rules
+  verified: '2026-12-02'
+  applies_to: Windsurf Cascade compatibility in Devin Local, 3.16 series
+  advice: Use .devin/rules/ for new Devin Local project rules.
+- id: skill
+  pattern: \.(?:devin|windsurf|agents)/skills/[^/]+/SKILL\.md
+  scope: capability
+  activation: on-demand
+  source: wind
+  quote: the legacy `.windsurf/skills/` are also read
+  verified: '2026-12-02'
+  applies_to: Windsurf Cascade compatibility in Devin Local, 3.16 series
+  directory: parent
+target_pattern: (?:.*/)?\.(?:windsurf|devin)(?:/.*|rules)

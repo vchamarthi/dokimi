@@ -36,6 +36,20 @@
       }
     },
     "files": {"type": "array", "items": {"type": "string"}, "description": "Guidance files scanned: guidance.globs plus also_scan."},
+    "vendor_rules": {
+      "type": "object", "required": ["compatible_vendors", "files"],
+      "properties": {
+        "targets": {"type": "array", "items": {"type": "string"}},
+        "compatible_vendors": {"type": "array", "items": {"type": "string"}},
+        "files": {"type": "array", "items": {
+          "type": "object", "required": ["vendor", "path", "rule", "source", "suggestions"],
+          "properties": {
+            "vendor": {"type": "string"}, "path": {"type": "string"}, "rule": {"type": "string"},
+            "source": {"type": "string"}, "suggestions": {"type": "array", "items": {"type": "string"}}
+          }
+        }}
+      }
+    },
     "adapters": {
       "type": "array",
       "items": {"enum": ["bazel", "make", "cmake", "pytest", "pre-commit"]}

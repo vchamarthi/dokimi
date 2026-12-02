@@ -1,0 +1,48 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
+schema: vendor_rules.v1
+vendor: amd
+cadence_days: 7
+change_dates: 5
+sources:
+  amd:
+    url: https://raw.githubusercontent.com/AMD/skills/main/docs/skill-requirements.md
+    format: text
+    selector: The\ frontmatter\ must\ b|^\| `(?:name|description)`|^\| body|# required:|^#{1,3} .*?(?:skill|rule|instruction|manifest|format|discovery|frontmatter|guideline|memory|precedence)
+    sha256: 915a76936908819223c80368cbcec00f7380e82b8adeb98306301ad61ccb5ca4
+    passages:
+    - '# Skill Requirements'
+    - 'SKILL.md # required: frontmatter + instructions'
+    - 'skill-card.md # required: governance card'
+    - 'evals/evals.json # required: routing and behavior dataset'
+    - '## SKILL.md'
+    - The frontmatter must be a valid YAML block containing `name` and `description`.
+    - '| `name` | lowercase-with-hyphens, ≤ 64 characters, no `anthropic` or `claude` substring, matches the directory
+      name |'
+    - '| `description` | non-empty, ≤ 1024 characters |'
+    - '| body | ≤ 500 lines |'
+    - '## skill-card.md'
+    - '# Skill Card'
+rules:
+- id: skill
+  pattern: skills/[^/]+/SKILL\.md
+  scope: capability
+  activation: on-demand
+  source: amd
+  quote: The frontmatter must be a valid YAML block containing `name` and `description`.
+  verified: '2026-12-02'
+  applies_to: AMD/skills main publishing requirements · docs 755d85d0b789
+  directory: parent
+  fields:
+  - name
+  - description
+  match_name: true
+  limits:
+    name: 64
+    description: 1024
+  max_body_lines: 500
+  companions:
+  - skill-card.md
+  - evals/evals.json
+  repository: amd/skills

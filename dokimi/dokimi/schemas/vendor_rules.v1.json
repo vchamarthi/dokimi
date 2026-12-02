@@ -1,0 +1,303 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "Copyright (C) 2026 Intel Corporation; SPDX-License-Identifier: Apache-2.0",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "const": "vendor_rules.v1"
+    },
+    "vendor": {
+      "type": "string",
+      "minLength": 1
+    },
+    "cadence_days": {
+      "enum": [
+        1,
+        7,
+        28
+      ]
+    },
+    "change_dates": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "sources": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "pattern": "^https://"
+          },
+          "format": {
+            "enum": [
+              "html",
+              "text"
+            ]
+          },
+          "selector": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "passages": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1
+          }
+        },
+        "required": [
+          "url",
+          "format",
+          "selector",
+          "sha256",
+          "passages"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "rules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "pattern": {
+            "type": "string",
+            "minLength": 1
+          },
+          "scope": {
+            "enum": [
+              "root",
+              "path-specific",
+              "mode-specific",
+              "local-private",
+              "legacy",
+              "capability",
+              "unknown"
+            ]
+          },
+          "activation": {
+            "enum": [
+              "always",
+              "manual",
+              "on-demand",
+              "path-scoped",
+              "mode-scoped",
+              "unknown"
+            ]
+          },
+          "source": {
+            "type": "string",
+            "minLength": 1
+          },
+          "quote": {
+            "type": "string",
+            "minLength": 1
+          },
+          "verified": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "applies_to": {
+            "type": "string",
+            "minLength": 1
+          },
+          "nested": {
+            "type": "boolean"
+          },
+          "unless": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "exclude": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "budget": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "budget_rank": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "directory": {
+            "enum": [
+              "parent",
+              "capture"
+            ]
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "syntax": {
+            "enum": [
+              "json",
+              "frontmatter"
+            ]
+          },
+          "note": {
+            "type": "string",
+            "minLength": 1
+          },
+          "legacy": {
+            "type": "boolean"
+          },
+          "advice": {
+            "type": "string",
+            "minLength": 1
+          },
+          "recognized": {
+            "type": "boolean"
+          },
+          "match_name": {
+            "type": "boolean"
+          },
+          "when_field": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "standard": {
+            "type": "boolean"
+          },
+          "repository": {
+            "type": "string",
+            "minLength": 1
+          },
+          "limits": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "max_body_lines": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "companions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "max_bytes": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "extract": {
+            "type": "object",
+            "properties": {
+              "field": {
+                "enum": [
+                  "budget",
+                  "max_bytes"
+                ]
+              },
+              "pattern": {
+                "type": "string",
+                "minLength": 1
+              },
+              "multiplier": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "field",
+              "pattern",
+              "multiplier"
+            ],
+            "additionalProperties": false
+          },
+          "reach": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "why": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "files": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "enum": [
+                        "loaded",
+                        "not_loaded",
+                        "unknown"
+                      ]
+                    }
+                  }
+                }
+              },
+              "required": [
+                "why",
+                "files"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "list_fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "pattern",
+          "scope",
+          "activation",
+          "source",
+          "quote",
+          "verified",
+          "applies_to"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 1
+    },
+    "target_pattern": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "schema",
+    "vendor",
+    "cadence_days",
+    "change_dates",
+    "sources",
+    "rules"
+  ],
+  "additionalProperties": false
+}

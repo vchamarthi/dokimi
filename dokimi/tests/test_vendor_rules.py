@@ -1,0 +1,123 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
+"""Vendor rulebook contracts documented in docs/reach-matrix.md and repo-evaluation-contract.md."""
+
+from datetime import date, timedelta
+
+import pytest
+import yaml
+
+from dokimi.repos.source import WorkTree
+from dokimi.repos.vendor_rules import PACKS, packs, read_pack
+from dokimi.repos.vendor_rules.refresh import dump, propose, snapshot
+from dokimi.repos.vendor_rules.scan import scan_rules
+from dokimi.utils import InputError
+
+DAY = date(2026, 12, 2)
+
+
+def scan(tmp_path, files, repository=None, today=DAY):
+    for name, content in files.items():
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+    return scan_rules(WorkTree(tmp_path), repository, today)
+
+
+def test_format_detection_and_staleness_on_shared_and_vendor_specific_files(tmp_path):
+    result = scan(tmp_path, {"AGENTS.md": "portable", ".github/instructions/ui.instructions.md": "no scope"},
+                  today=DAY + timedelta(days=8))
+    assert result["targets"] == ["generic", "github-copilot"]
+    rows = result["files"]
+    copilot = next(row for row in rows if row["rule"] == "path-instructions")
+    assert copilot["suggestions"] == ["Set applyTo to a nonempty string.", "unverified since 2026-12-02"]
+    assert copilot["source"].startswith("https://raw.githubusercontent.com/github/docs/")
+    assert next(row for row in rows if row["vendor"] == "generic")["suggestions"] == []
+    assert "codex" in result["compatible_vendors"]
+
+
+def test_active_chain_uses_override_utf8_bytes_and_skips_empty_files(tmp_path):
+    result = scan(tmp_path, {"AGENTS.md": "a" * 32000, "sub/AGENTS.md": "b" * 2000,
+                             "sub/AGENTS.override.md": "é" * 385, "other/AGENTS.md": " "})
+    observed = [(row["path"], row["suggestions"]) for row in result["files"]
+                if row["vendor"] == "codex" and row["suggestions"]]
+    assert len(observed) == 1
+    assert observed[0][0] == "sub/AGENTS.override.md"
+    assert "32770 bytes across AGENTS.md, sub/AGENTS.override.md" in observed[0][1][0]
+
+
+def test_kiro_accepts_glob_lists_and_checks_only_conditional_rules(tmp_path):
+    result = scan(tmp_path, {".kiro/steering/ui.md": "---\ninclusion: fileMatch\nfileMatchPattern: ['*.ts']\n---",
+                             ".kiro/steering/ops.md": "---\ninclusion: manual\n---",
+                             ".kiro/steering/empty.md": "---\ninclusion: fileMatch\n---"})
+    bad = [r for r in result["files"] if r["suggestions"]]
+    assert [(r["path"], r["suggestions"]) for r in bad] == [
+        (".kiro/steering/empty.md", ["Set fileMatchPattern to a nonempty string."])]
+
+
+def test_catalog_rules_require_catalog_identity(tmp_path):
+    files = {"skills/sample/SKILL.md": "---\nname: sample\ndescription: Demonstrate the rule\n---\n"}
+    general = scan(tmp_path, files, "https://example.com/amd/skills")
+    assert general["targets"] == ["agent-skills"]
+    amd = scan(tmp_path, files, "https://github.com/AMD/skills.git")
+    assert amd["targets"] == ["amd"]
+    assert amd["files"][0]["suggestions"] == ["Include skill-card.md beside the skill.",
+                                               "Include evals/evals.json beside the skill."]
+
+
+def test_syntax_file_extension_and_skill_field_diagnostics(tmp_path):
+    result = scan(tmp_path, {"gemini-extension.json": "[]", ".cursor/rules/editor.md": "rule",
+                             ".cline/skills/tool/SKILL.md": "---\nname: other\ndescription: x\n---"})
+    messages = {r["vendor"]: " ".join(r["suggestions"]) for r in result["files"]}
+    assert "JSON object" in messages["gemini"]
+    assert ".mdc" in messages["cursor"]
+    assert "directory name 'tool'" in messages["cline"]
+
+
+def test_every_pack_validates_and_quotes_a_fetched_passage():
+    assert len(packs()) == 15
+    assert all(vendor == data["vendor"] for vendor, data in packs().items())
+    for data in packs().values():
+        assert data["cadence_days"] == (1 if data["change_dates"] >= 12 else 7 if data["change_dates"] >= 3 else 28)
+        for rule in data["rules"]:
+            assert rule["applies_to"]
+            assert any(rule["quote"] in passage for passage in data["sources"][rule["source"]]["passages"])
+
+
+def test_rejects_a_pack_with_invented_evidence_or_missing_metadata(tmp_path):
+    pack = yaml.safe_load((PACKS / "generic.yaml").read_text())
+    path = tmp_path / "generic.yaml"
+    pack["rules"][0]["quote"] = "a change the vendor never made"
+    path.write_text(dump(pack))
+    with pytest.raises(InputError, match="unattested quote"):
+        read_pack(path)
+    del pack["rules"][0]["verified"]
+    path.write_text(dump(pack))
+    with pytest.raises(InputError, match="required property"):
+        read_pack(path)
+
+
+def test_refresh_proposes_evidence_and_budget_without_writing_any_pack():
+    pack = packs()["codex"]
+    original = (PACKS / "codex.yaml").read_bytes()
+    pages = {s["url"]: "\n".join(s["passages"]).replace("32 KiB by default", "48 KiB by default")
+             for s in pack["sources"].values()}
+    patch, notes = propose("codex", pack, DAY + timedelta(days=1), pages.__getitem__)
+    assert "48 KiB by default" in patch and "+  budget: 49152" in patch
+    assert "+  verified: '2026-12-03'" in patch
+    assert any("changed section" in note for note in notes)
+    assert (PACKS / "codex.yaml").read_bytes() == original
+    assert pack["rules"][0]["budget"] == 32768
+
+
+def test_refresh_blocks_an_empty_section_and_distinguishes_unrelated_edits():
+    data = packs()["amazon-q"]
+    source = data["sources"]["q"]
+    with pytest.raises(ValueError, match="section missing"):
+        propose("amazon-q", data, DAY, lambda url: "# Unrelated")
+    raw = "\n".join(source["passages"]) + "\nTypographic change elsewhere."
+    patch, notes = propose("amazon-q", data, DAY, lambda url: raw)
+    assert notes == [f"changed outside selected passages: {source['url']}"]
+    assert "+    sha256:" in patch
+    assert snapshot("<p>Rule <b>one</b></p><script>no</script>", "html", "Rule")[1] == ["Rule one"]
