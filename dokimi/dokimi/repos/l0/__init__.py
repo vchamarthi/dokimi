@@ -71,6 +71,9 @@ def scan_repo(tree: RepoTree, manifest: RepoManifest, static: dict[str, Any] | N
     because the repository knows its own rules better. ``typecheck`` adds the
     ``python_fence`` claims (§8.2); None leaves the Python fences unchecked.
     """
+    vendor_report = scan_rules(tree, manifest.source_url, datetime.now(timezone.utc).date())
+    if manifest.path == "<default>":
+        also += tuple(row["path"] for row in vendor_report["files"] if row["guidance"])
     files = guidance_files(tree, manifest, also)
     scan = Scan(tree, frozenset(manifest.build_systems), repo_url=manifest.source_url, guidance=tuple(files),
                 guidance_globs=manifest.guidance_globs)
@@ -128,7 +131,7 @@ def scan_repo(tree: RepoTree, manifest: RepoManifest, static: dict[str, Any] | N
         "files": files,
         "adapters": adapters,
         "adapters_detected": detected,
-        "vendor_rules": scan_rules(tree, manifest.source_url, datetime.now(timezone.utc).date()),
+        "vendor_rules": vendor_report,
         "counts": _counts(claims),
         "by_source": {"framework": _counts(framework),
                       "repository": None if static_info is None else _counts(repository)},

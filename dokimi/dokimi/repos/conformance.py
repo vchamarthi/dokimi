@@ -399,7 +399,7 @@ def render_markdown(matrix: Mapping[str, Any], summaries: Mapping[str, str] | No
     lines = [
         "# Reach matrix", "",
         f"Generated {matrix['generated_at']}. Observed states are what each run's model reported seeing "
-        "(`repo reach`); documented states are the vendor documentation's, in `data/reach-conformance/expectations.yaml`.",
+        "(`repo reach`); documented states come from the conformance expectations (the bundled fixtures use vendor packs).",
         "",
         f"Cells: {counts['agrees']} agree with the documentation, {counts['disagrees']} disagree, "
         f"{counts['inconclusive']} inconclusive, {counts['no_claim']} with no documented claim, "

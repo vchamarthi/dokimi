@@ -9,7 +9,8 @@ sources:
   spec:
     url: https://raw.githubusercontent.com/agentskills/agentskills/main/docs/specification.mdx
     format: text
-    selector: The\ `SKILL\.md`\ file\ mu|^\| `(?:name|description|compatibility|metadata)`|^#{1,3} .*?(?:skill|rule|instruction|manifest|format|discovery|frontmatter|guideline|memory|precedence)
+    selector: The\ `SKILL\.md`\ file\ mu|^\| `(?:name|description|compatibility|metadata)`|^#{1,3} .*?(?:skill|rule|instruction|manifest|format|discovery|frontmatter|guideline|memory|precedence)|^\|
+      `[\w-]+` \| (?:Yes|No) \|
     sha256: cda8e07211a6d92268631fd15438fe0d29b5a27812399b5df853c437c3743587
     passages:
     - '## `SKILL.md` format'
@@ -19,10 +20,12 @@ sources:
       a hyphen. |'
     - '| `description` | Yes | Max 1024 characters. Non-empty. Describes what the skill does and when to use it.
       |'
+    - '| `license` | No | License name or reference to a bundled license file. |'
     - '| `compatibility` | No | Max 500 characters. Indicates environment requirements (intended product, system
       packages, network access, etc.). |'
     - '| `metadata` | No | Arbitrary key-value mapping for additional metadata (a map from string keys to string
       values). |'
+    - '| `allowed-tools` | No | Space-separated string of pre-approved tools the skill may use. (Experimental) |'
   examples:
     url: https://raw.githubusercontent.com/anthropics/skills/main/README.md
     format: text
@@ -61,3 +64,7 @@ rules:
     name: 64
     description: 1024
   standard: true
+  required_table: ^\| `([\w-]+)` \| Yes \|
+  required_keys:
+    name: '| `name` | Yes |'
+    description: '| `description` | Yes |'

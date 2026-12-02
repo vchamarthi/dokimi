@@ -277,6 +277,17 @@
           },
           "budget_advice": {
             "type": "string"
+          },
+          "required_table": {
+            "type": "string",
+            "minLength": 1
+          },
+          "required_keys": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         },
         "required": [

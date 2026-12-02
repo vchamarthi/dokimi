@@ -45,7 +45,7 @@
           "type": "object", "required": ["vendor", "path", "rule", "source", "suggestions"],
           "properties": {
             "vendor": {"type": "string"}, "path": {"type": "string"}, "rule": {"type": "string"},
-            "source": {"type": "string"}, "suggestions": {"type": "array", "items": {"type": "string"}}
+            "source": {"type": "string"}, "guidance": {"type": "boolean"}, "suggestions": {"type": "array", "items": {"type": "string"}}
           }
         }}
       }

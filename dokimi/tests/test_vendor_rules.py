@@ -177,3 +177,33 @@ def test_optional_claude_skill_fields_and_invalid_frontmatter(tmp_path):
     rows = {r["path"]: r for r in result["files"] if r["vendor"] == "claude-code"}
     assert "complete YAML frontmatter" in rows[".claude/skills/check/SKILL.md"]["suggestions"][0]
     assert not rows[".claude/skills/ok/SKILL.md"]["suggestions"]
+
+
+def test_a_new_required_spec_field_is_proposed_with_its_source_row():
+    pack = packs()["agent-skills"]
+    sources = {s["url"]: "\n".join(s["passages"]) for s in pack["sources"].values()}
+    url = pack["sources"]["spec"]["url"]
+    sources[url] += "\n| `revision` | Yes | Revision as an integer. |"
+    patch, _ = propose("agent-skills", pack, DAY, sources.__getitem__)
+    assert "+    revision: '| `revision` | Yes |'" in patch
+    assert "Revision as an integer." in patch
+    assert "revision" not in pack["rules"][0]["required_keys"]
+
+
+def test_default_cli_scans_a_vendor_only_repository(tmp_path, capsys):
+    import json
+
+    from dokimi.cli import build_parser
+
+    file = tmp_path / ".kiro/steering/python.md"
+    file.parent.mkdir(parents=True)
+    file.write_text("---\ninclusion: fileMatch\n---\nUse Python.", encoding="utf-8")
+    args = build_parser().parse_args(["repo", "scan", str(tmp_path), "--json", "--fail-on", "fail"])
+    args.func(args)
+    result = json.loads(capsys.readouterr().out)["data"]
+    assert result["files"] == [".kiro/steering/python.md"]
+    assert result["incomplete"] is False
+    assert result["vendor_rules"]["targets"] == ["kiro"]
+    row = result["vendor_rules"]["files"][0]
+    assert "Set fileMatchPattern to a nonempty string." in row["suggestions"]
+    assert row["source"] == "https://kiro.dev/docs/steering/"

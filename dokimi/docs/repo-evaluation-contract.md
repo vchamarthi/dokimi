@@ -3066,4 +3066,5 @@ the commit under test as `dokimi-ref`, and its own repository for both repositor
 
 Repository scans also match files against the installed [vendor rulebook](reach-matrix.md#reviewing-the-vendor-rulebook).
 The optional `vendor_rules` section lists compatible vendors and their per-file suggestions with source links.
-The accepted pack supplies the verification dates and default budgets. This advisory section does not change the L0 gate.
+The default scan also checks claims in recognized vendor Markdown and MDC files. An explicit manifest selects its own claim-check files.
+The accepted pack supplies the verification dates and default budgets. Vendor format suggestions are advisory.

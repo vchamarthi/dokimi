@@ -178,7 +178,7 @@ than its measured review interval reports `unverified since` with the last accep
 
 Run `dokimi rules refresh` to print a unified patch, or `dokimi rules refresh --vendor codex` for one pack.
 The command fetches the configured sources and compares normalized content hashes and selected passages.
-It proposes evidence, verification dates and any values with explicit extraction patterns. A changed passage
+It proposes evidence, verification dates, the Codex byte budget and mandatory fields from the Agent Skills table. A changed passage
 can require a human edit to the matching pattern, validation or reach expectation. A missing section or failed
 fetch reports an error. Review the patch and diagnostic output, reconcile the rules and run the tests before
 applying the reviewed changes. Scheduled runs on the fork use `--due` to select a daily, seven-day or

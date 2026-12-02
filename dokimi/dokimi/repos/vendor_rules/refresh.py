@@ -104,6 +104,14 @@ def _propose_rule(rule: dict[str, Any], previous: list[str], passages: list[str]
         start = max(0, anchor.b - anchor.a)
         rule["quote"] = " ".join(words[start:start + min(25, len(reference) + 4)])
         notes.append(f"{rule['id']}: review replacement quote and reconcile the rule before accepting")
+    if table := rule.get("required_table"):
+        new_keys = {}
+        for passage in passages:
+            if match := re.match(table, passage):
+                new_keys[match[1]] = match[0]
+        if not new_keys:
+            raise ValueError(f"{rule['id']}: no required rows found; review the field table")
+        rule["required_keys"] = new_keys
     if extract := rule.get("extract"):
         matches = set(re.findall(extract["pattern"], "\n".join(passages)))
         if len(matches) != 1:

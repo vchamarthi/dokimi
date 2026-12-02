@@ -31,8 +31,12 @@ def _metadata(data: dict, text: str) -> tuple[dict, str]:
 def _field_issues(data: dict, meta: dict, path: PurePosixPath) -> list[str]:
     if any(meta.get(key) != value for key, value in data.get("when_field", {}).items()):
         return []
-    out = []
-    for key in data.get("fields", ()):
+    fields = data.get("fields", ())
+    required = data.get("required_keys", fields)
+    out = [f"Add required field {key}." for key in required if key not in meta and key not in fields]
+    for key in fields:
+        if key not in required and key not in meta:
+            continue
         value = meta.get(key)
         if key in data.get("list_fields", ()) and isinstance(value, list):
             if value and all(isinstance(item, str) and item.strip() for item in value):
@@ -103,7 +107,8 @@ def scan_rules(tree: RepoTree, repository: str | None, today: date) -> dict[str,
                 selected[key] = (path, rule)
         if rule.stale(today):
             notes.append(f"unverified since {data['verified']}")
-        records.append(dict(vendor=rule.vendor, path=path, rule=data["id"], source=evidence["url"], suggestions=notes))
+        records.append(dict(vendor=rule.vendor, path=path, rule=data["id"], source=evidence["url"], suggestions=notes,
+                            guidance=data.get("recognized", True) and path.endswith((".md", ".mdc", ".txt"))))
     budgets = _budget_notes(selected, texts)
     for (vendor, _), (path, rule) in selected.items():
         if path in budgets:
