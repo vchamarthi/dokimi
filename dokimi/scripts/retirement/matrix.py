@@ -143,12 +143,14 @@ def signature(args):
     return sha.hexdigest()
 
 
-def ordered_edits(edits):
+def ordered_edits(edits, shard, shards):
     # Keep a module together for coverage queries. Start with a mix of modules across the shards.
     groups = defaultdict(list)
     for index, row in enumerate(edits):
         groups[row["path"]].append((index, row))
-    for path in sorted(groups, key=lambda p: hashlib.sha256(p.encode()).digest()):
+    paths = sorted(groups, key=lambda p: hashlib.sha256(p.encode()).digest())
+    offset = len(paths) * shard // shards
+    for path in paths[offset:] + paths[:offset]:
         yield from groups[path]
 
 
@@ -168,7 +170,7 @@ def scan(args, db, key, work, scratch):
             if not args.retry_inconclusive or json.loads(evidence)["status"] == "complete"}
     last = None
     started = time.monotonic()
-    for index, row in ordered_edits(manifest["mutants"]):
+    for index, row in ordered_edits(manifest["mutants"], args.shard, args.shards):
         if index in done or index % args.shards != args.shard:
             continue
         path = row["path"]
