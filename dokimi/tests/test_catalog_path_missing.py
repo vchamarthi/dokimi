@@ -830,3 +830,27 @@ def test_missing_input_points_to_the_use_after_a_negated_mention(tmp_path):
 def test_output_cue_does_not_hide_a_command_reference(tmp_path):
     review, _ = _review(tmp_path, "The tool emits `resources/plan.json; python scripts/format.py` as its suggestion.\n")
     assert len(_path_findings(review)) == 2
+
+
+
+@pytest.mark.parametrize("link", [
+    "[`templates/ledger.md`](../../templates/ledger.md)",
+    "[``templates/ledger.md``](<../templates/ledger.md#record>)",
+    "[`templates/ledger.md`][ledger]\n\n[ledger]: ../../templates/ledger.md",
+])
+def test_parent_relative_target_and_its_exact_path_label_are_one_claim(tmp_path, link):
+    """external-content.md: shortened path labels do not add a second skill-root path."""
+    review, _ = _review(tmp_path, link)
+    assert not _path_findings(review)
+    assert any(f.code == "link-escapes-skill" and "templates/ledger.md" in f.message for f in review.findings)
+
+
+@pytest.mark.parametrize("body", [
+    "[`templates/ledger.md`](../../references/ledger.md)",
+    "[read `templates/ledger.md`](../../templates/ledger.md)",
+    "[`templates/ledger.md`](../../templates/ledger.md). Also read `templates/ledger.md`.",
+])
+def test_different_parent_relative_label_or_separate_mention_keeps_its_check(tmp_path, body):
+    review, _ = _review(tmp_path, body)
+    [finding] = _path_findings(review)
+    assert "'templates/ledger.md'" in finding.message
