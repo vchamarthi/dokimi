@@ -594,3 +594,13 @@ def test_type_signatures_inside_a_paragraph_are_not_reference_definitions(tmp_pa
     [review] = review_skills(read_skill_manifest(tmp_path))
     [finding] = review.findings
     assert finding.code == "link-missing" and "references/missing.md" in finding.message
+
+
+def test_parent_notation_without_a_named_target_is_not_a_bundle_reference(tmp_path):
+    """A parent-directory escape warning needs a named file or directory outside the skill."""
+    _skill(tmp_path, "sample", name="sample", body="Avoid `../` or `../../` paths. Read `../notes.md`.")
+    (tmp_path / "notes.md").touch()
+    [review] = review_skills(read_skill_manifest(tmp_path))
+    [warning] = review.findings
+    assert warning.code == "path-escapes-skill"
+    assert "'../notes.md'" in warning.message

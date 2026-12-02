@@ -156,7 +156,7 @@ PROHIBITED = re.compile(
     # ``to avoid X, run `y` `` is a purpose; ``do not avoid `x` `` asks for it
     # ``do not forget to run `...` `` asks for the command: a negated verb of omission is no prohibition
     r"(?! (?:forget|fail|hesitate|neglect|omit|skip|miss)\b)"
-    r"(?: (?:run|use|install|execute|type|call))?"
+    r"(?: (?:run|use|install|execute|type|call)(?: (?:bare|interactive)){0,2})?"
     r"(?: ?(?P<tick>`+)(?:(?!(?P=tick)).)+?(?P=tick)(?!`)(?: ?,)?"
     r"(?: (?:or|and|nor)(?: (?:run|use|install|execute|type|call))?)?)* ?$",
     re.I,

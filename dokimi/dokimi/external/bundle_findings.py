@@ -44,7 +44,7 @@ def _link_finding(raw: str, skill_dir: Path, source_root: Path, real_dir: Path) 
 def _span_finding(raw: str, skill_dir: Path, source_root: Path, real_dir: Path) -> Optional[Finding]:
     """The finding for a code span that names an existing file outside the skill (``../``), or None."""
     text = _file_ref(raw)
-    if text is None or not raw.startswith("../"):
+    if text is None or not raw.startswith("../") or all(part == ".." for part in Path(raw).parts):
         return None
     target = _in_checkout(skill_dir / text, source_root)
     if target is None or not _exists(target) or target.is_relative_to(real_dir):
