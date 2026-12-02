@@ -1,7 +1,24 @@
 # Copyright (C) 2026 Intel Corporation
 # SPDX-License-Identifier: Apache-2.0
 
-"""Run all indexed edits in a private clone. Resume completed rows with the same evidence."""
+"""Record which passing tests detect each of the product's single-source mutations.
+
+From the project directory, with the same Python and locked dependencies throughout::
+
+    python -m scripts.retirement.inventory /tmp/inventory.json
+    python scripts/retirement/footprints.py /tmp/baseline -n 3 --randomly-seed=8171
+    python -m scripts.retirement.matrix /tmp/inventory.json /tmp/baseline /tmp/matrix.sqlite --workers 3
+
+Commit the test and product inputs before starting. Each worker checks its private clone
+against the measured source. The default runs the cases observed on the affected lines,
+widening to all passing cases on missing or unattributed coverage. Use --full-suite to
+also exercise readers outside the measured line contexts on each edit. Python children
+that clear PYTHONPATH or bypass site initialization can fall outside the footprint.
+
+Rerun with the same database to resume. Each finished row is also streamed for recovery
+with --resume-log when a disposable runner loses its database. Use a separate checkpoint
+per shard. Inconclusive rows can be retried with a different timeout.
+"""
 
 import argparse
 import copy
@@ -201,14 +218,26 @@ def main():
             job.result()
 
 
+def clone_workspace(work):
+    subprocess.run(["git", "clone", "-q", "--local", str(mc.REPO), str(work)], check=True)
+    subprocess.run(["git", "checkout", "-q", "--detach", "HEAD"], cwd=work, check=True)
+    venv = mc.REPO / ".venv"
+    if venv.exists():
+        (work / ".venv").symlink_to(venv.resolve(), target_is_directory=True)
+    upstream = subprocess.run(["git", "rev-parse", "--verify", "refs/remotes/origin/main"],
+                              cwd=mc.REPO, capture_output=True, text=True, check=False)
+    if upstream.returncode == 0:
+        subprocess.run(["git", "update-ref", "refs/remotes/origin/main", upstream.stdout.strip()],
+                       cwd=work, check=True)
+
+
 def worker(args, key, number):
     args = copy.copy(args)
     args.shard += number * args.shards
     args.shards *= args.workers
     with closing(sqlite3.connect(args.checkpoint)) as db, tempfile.TemporaryDirectory(prefix="retire-trial-") as tmp:
         work = Path(tmp) / "source"
-        subprocess.run(["git", "clone", "-q", "--local", str(mc.REPO), str(work)], check=True)
-        subprocess.run(["git", "checkout", "-q", "--detach", "HEAD"], cwd=work, check=True)
+        clone_workspace(work)
         scan(args, db, key, work, Path(tmp))
 
 

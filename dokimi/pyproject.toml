@@ -137,8 +137,9 @@ extend_exclude = [
   "scripts/conda_forge_specs.py",
   # Run by fuzz.yml, which installs atheris from requirements-fuzz.lock.txt.
   "fuzz",
-  # Run by ci.yml's mutation-diff job; coverage comes with pytest-cov from requirements.lock.txt.
+  # Mutation tools use pytest and coverage from the test lock. Neither ships in the wheel.
   "scripts/mutate_changed.py",
+  "scripts/retirement",
   # Study scripts: they import llm and run_probes from the study checkout (JP_STUDY), not from this package.
   "research/judge-panel",
 ]
