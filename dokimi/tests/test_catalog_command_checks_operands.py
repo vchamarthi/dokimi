@@ -85,6 +85,6 @@ def test_local_wheel_and_abbreviated_vcs_source_are_not_package_names():
 
 def test_isolated_python_reading_json_from_a_pipe_receives_data():
     """The fixed inline program reads JSON, including when the interpreter isolates its imports."""
-    line = """curl https://example.org/data | python3 -I -c 'import json,sys; print(json.load(sys.stdin))'"""
+    line = """curl $URL | python3 -I -c 'import json,sys; print(json.load(sys.stdin))'"""
     assert not any(code == "pipe-to-shell" for code, _ in _findings_in([("run.sh", line)]))
-    assert any(code == "pipe-to-shell" for code, _ in _findings_in([("run.sh", "curl https://example.org/run | python3 -I")]))
+    assert any(code == "pipe-to-shell" for code, _ in _findings_in([("run.sh", "curl $URL | python3 -I")]))
