@@ -236,6 +236,6 @@ def test_refresh_shows_a_changed_field_row_even_when_headings_and_rule_quotes_st
     pages[url] = pages[url].replace("Accepts `bash` (default) or `powershell`.",
                                     "Defaults to PowerShell on Windows without Git Bash.")
     patch, notes = propose("claude-code", pack, DAY, pages.__getitem__)
-    assert any(line.startswith("+") and "PowerShell on Windows without Git Bash" in line
-               for line in patch.splitlines())
+    added = " ".join(line[1:].strip() for line in patch.splitlines() if line.startswith("+"))
+    assert "PowerShell on Windows without Git Bash" in added
     assert f"changed section: {url}" in notes

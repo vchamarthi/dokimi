@@ -121,7 +121,7 @@ rules:
   applies_to: Cursor Agents Window (Grok Build docs); legacy Cursor rules (unversioned source)
   note: activation depends on the rule's frontmatter
 - id: nested-rule
-  pattern: (?P<parent>.+)/\.cursor/rules/.+\.mdc
+  pattern: (?!\.cursor/rules/)(?P<parent>.+)/\.cursor/rules/.+\.mdc
   scope: unknown
   activation: unknown
   source: cursor
@@ -129,7 +129,7 @@ rules:
   verified: '2026-12-02'
   applies_to: Cursor Agents Window (Grok Build docs); legacy Cursor rules (unversioned source)
   directory: capture
-  note: The documented project rule location is at the root; nested .mdc discovery is unconfirmed.
+  note: Below the root: Cursor documents only the root .cursor/rules as the project rule location.
 - id: wrong-extension
   pattern: \.cursor/rules/.+\.md
   scope: unknown

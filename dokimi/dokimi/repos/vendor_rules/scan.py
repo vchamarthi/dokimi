@@ -110,7 +110,8 @@ def scan_rules(tree: RepoTree, repository: str | None, today: date) -> dict[str,
         if rule.stale(today):
             notes.append(f"unverified since {data['verified']}")
         records.append(dict(vendor=rule.vendor, path=path, rule=data["id"], source=evidence["url"], suggestions=notes,
-                            guidance=data.get("recognized", True) and path.endswith((".md", ".mdc", ".txt"))))
+                            guidance=(data.get("recognized", True) and data["scope"] != "capability"
+                                      and path.endswith((".md", ".mdc", ".txt")))))
     budgets = _budget_notes(selected, texts)
     for (vendor, _), (path, rule) in selected.items():
         if path in budgets:
