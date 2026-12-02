@@ -874,7 +874,8 @@ def test_explicit_sibling_owner_does_not_hide_a_local_missing_path(tmp_path):
 def test_missing_sibling_target_is_reported_even_if_local_copy_exists(tmp_path):
     """external-content.md: verify the referenced skill rather than satisfying its path from the current skill."""
     root = tmp_path / "skills"
-    here = _skill(root, "router", name="router", body="Use the `engine` skill's `references/types.md`.\n")
+    here = _skill(root, "router", name="router", body="Use the `engine` skill's `references/types.md`.\n"
+                  "See the `engine` skill, its `references/types.md`, and the `engine` skill's `references/x.py`.\n")
     _skill(root, "engine", name="engine")
     (here / "references").mkdir()
     (here / "references/types.md").write_text("## Local types\n")

@@ -1,7 +1,7 @@
 # Copyright (C) 2026 Intel Corporation
 # SPDX-License-Identifier: Apache-2.0
 
-"""Repo evaluation contract §8.1, test runners declared by literal CI steps."""
+"""Repo evaluation contract §8.1, test runners declared in CI steps and standalone modules."""
 
 from __future__ import annotations
 
@@ -59,7 +59,7 @@ def test_unverified_workflow_text_leaves_runner_unknown(tmp_path, step):
                                        "import {\n  test as check\n} from 'node:test';"])
 def test_source_declared_runners_cite_the_test_module(tmp_path, statement):
     payload = _inspect(tmp_path, extra={
-        "pkg/package.json": "{}", "pkg/test_api.mjs": statement, "pkg/client.test.mjs": statement,
+        "pkg/package.json": "{}", "pkg/client.test.mjs": statement,
         "pkg/test_example.py": "import unittest\nif __name__ == '__main__':\n    unittest.main()",
     })
     checks = [(c["name"], c["evidence"], c["directory"], c["basis"]) for c in payload["checks"] if c["kind"] == "test"]

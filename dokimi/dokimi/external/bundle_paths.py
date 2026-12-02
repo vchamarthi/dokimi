@@ -190,13 +190,14 @@ def path_missing(
             )
     return findings
 
+
 _SIBLING_OWNER = re.compile(r"[ \t]+skill(?:[’']s|[ \t]*,[ \t]+its)[ \t]+", re.I)
 _SKILL_NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 
 
 def _sibling_file(skill_dir: Path, root: Path, owner: str, ref: str) -> Optional[Path]:
     """A target explicitly attributed to a sibling skill, within a verified in-checkout bundle."""
-    if len(owner) > 64 or not _SKILL_NAME.fullmatch(owner) or not _BARE_FILE.fullmatch(ref):
+    if len(owner) > 64 or not _SKILL_NAME.fullmatch(owner) or not _BARE_FILE.fullmatch(ref) or not _bundle_path(ref):
         return None
     sibling = _in_checkout(skill_dir.parent / owner, root)
     if sibling is None:
@@ -209,7 +210,7 @@ def _sibling_file(skill_dir: Path, root: Path, owner: str, ref: str) -> Optional
 
 def sibling_input_paths(view: list[tuple[int, str]], skill_dir: Path, root: Path) -> list[tuple[int, str]]:
     """Remove explicitly sibling-owned file spans from the local check and return missing sibling files by line."""
-    missing = []
+    missing: dict[tuple[str, str], tuple[int, str]] = {}
     for index, (number, line) in enumerate(view):
         if "skill" not in line.lower():
             continue
@@ -226,7 +227,7 @@ def sibling_input_paths(view: list[tuple[int, str]], skill_dir: Path, root: Path
             pieces.append(" " * (path.end() - path.start()))
             end = path.end()
             if not _exists(target):
-                missing.append((number, f"{ref!r} names no file in the referenced sibling skill {name!r}; fix the path"))
+                missing.setdefault((name, ref), (number, f"{ref!r} names no file in the referenced sibling skill {name!r}; fix the path"))
         if pieces:
             view[index] = (number, "".join(pieces) + line[end:])
-    return missing
+    return list(missing.values())

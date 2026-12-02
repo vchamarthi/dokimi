@@ -109,6 +109,7 @@ def _workflow_runners(scan: Scan) -> Iterator[tuple[str, str, str, str]]:
             if runner := _runner(scan, command, directory):
                 yield runner[0], path, runner[1], directory
 
+
 _NODE_IMPORT_BINDING = r"(?:[\w$]+|(?:[\w$]+\s*,\s*)?(?:\{[\w\s,$]{1,4096}\}|\*\s+as\s+[\w$]+))"
 _NODE_TEST_IMPORT = re.compile(
     rf"""(?<![.\w$])(?:import\s+{_NODE_IMPORT_BINDING}\s+from\s*['"]node:test['"]|require\s*\(\s*['"]node:test['"]\s*\))"""
