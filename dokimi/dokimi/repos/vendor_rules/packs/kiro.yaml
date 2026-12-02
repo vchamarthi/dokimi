@@ -3,8 +3,8 @@
 
 schema: vendor_rules.v1
 vendor: kiro
-cadence_days: 7
-change_dates: 6
+cadence_days: 1
+change_dates: 17
 sources:
   kiro:
     url: https://kiro.dev/docs/steering/
