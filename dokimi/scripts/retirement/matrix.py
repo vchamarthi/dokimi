@@ -7,11 +7,13 @@ From the project directory, with the same Python and locked dependencies through
 
     python -m scripts.retirement.inventory /tmp/inventory.json
     python scripts/retirement/footprints.py /tmp/baseline -n 3 --randomly-seed=8171
+    python -m scripts.retirement.readers /tmp/baseline -n 3 --randomly-seed=8171
     python -m scripts.retirement.matrix /tmp/inventory.json /tmp/baseline /tmp/matrix.sqlite --workers 3
 
 Commit the test and product inputs before starting. Each worker checks its private clone
 against the measured source. The default runs the cases observed on the affected lines,
-widening to all passing cases on missing or unattributed coverage. Use --full-suite to
+widening to all passing cases on missing or unattributed coverage. With the reader
+index it also runs tests that opened the changed file as data. Use --full-suite to
 also exercise readers outside the measured line contexts on each edit. Python children
 that clear PYTHONPATH or bypass site initialization can fall outside the footprint.
 
@@ -133,6 +135,9 @@ def checkpoint(path, signature):
 
 def signature(args):
     sha = hashlib.sha256()
+    readers = args.baseline / "source-readers.json"
+    if readers.is_file():
+        sha.update(hashlib.sha256(readers.read_bytes()).digest())
     for path in [args.inventory, args.baseline / "footprints.sqlite", args.baseline / "baseline.json",
                  *sorted((args.baseline / "phases").glob("*.jsonl")),
                  *sorted(PLUGIN.glob("*.py")), Path(mc.__file__)]:
@@ -154,6 +159,19 @@ def ordered_edits(edits, shard, shards):
         yield from groups[path]
 
 
+def reader_cases(directory, metadata, passed):
+    path = directory / "source-readers.json"
+    if not path.exists():
+        return {}, set()
+    index = json.loads(path.read_text(encoding="utf-8"))
+    if index["input"] != metadata["input"] or index["python"] != metadata["python"]:
+        raise ValueError("Source reader inputs or Python differ from the baseline")
+    readers = {file: set(cases) for file, cases in index["reads"].items()}
+    if any(not cases <= passed for cases in readers.values()):
+        raise ValueError("Source reader index contains cases outside the passing baseline")
+    return readers, set(index["unassigned_paths"])
+
+
 def scan(args, db, key, work, scratch):
     manifest = json.loads(args.inventory.read_text(encoding="utf-8"))
     passed = baseline_cases(args.baseline / "phases")
@@ -163,6 +181,7 @@ def scan(args, db, key, work, scratch):
     if metadata["input"] != inputs(work) or metadata["python"] != sys.version:
         raise ValueError("baseline inputs or interpreter differ from the private clone")
     original_root = Path(metadata["root"])
+    readers, unassigned = reader_cases(args.baseline, metadata, passed)
     measured = set(data.measured_files())
     if not any(str(original_root / path) in measured for path in manifest["files"]):
         raise ValueError("coverage does not match the specified source root")
@@ -179,7 +198,9 @@ def scan(args, db, key, work, scratch):
                 raise ValueError(f"indexed edits belong to a different version of {path}")
             contexts = data.contexts_by_lineno(str(original_root / path))
             last = path
-        cases = passed if args.full_suite else cases_for(row, contexts, passed)
+        cases = passed if args.full_suite or path in unassigned else (cases_for(row, contexts, passed) or passed)
+        if cases is not passed:
+            cases = cases | readers.get(path, set())
         begin = time.monotonic()
         result = trial(work, scratch, row, cases or passed, args.timeout)
         result.update(index=index, seconds=round(time.monotonic() - begin, 3), selected=len(cases or passed))

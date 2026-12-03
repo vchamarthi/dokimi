@@ -22,6 +22,8 @@ def pytest_configure(config):
 
 @pytest.hookimpl(wrapper=True, tryfirst=True)
 def pytest_runtest_protocol(item, nextitem):
+    if os.environ.get("RETIRE_READERS_ONLY") == "1":
+        return (yield)
     cov = coverage.Coverage.current()
     if cov is None:
         raise RuntimeError("retirement trace did not start in the pytest worker")

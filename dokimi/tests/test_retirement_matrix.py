@@ -50,3 +50,42 @@ def test_mutual_duplicates_keep_issue_then_speed_and_never_drop_unique_evidence(
     reviewed = set(paths) - {"protected"}
     assert spare_set(paths, catches, reviewed, {"issue"}, times) == {"slow": "issue", "fast": "issue"}
     assert spare_set(paths, catches, reviewed, set(), times) == {"issue": "fast", "slow": "fast"}
+
+
+def test_source_readers_include_direct_reads_and_collection_time_inputs(tmp_path):
+    from scripts.retirement.matrix import reader_cases
+    from scripts.retirement.readers import source_index
+
+    regular = "tests/test_guard.py::test_guard"
+    property_case = "tests/test_property.py::test_property"
+    passed = {regular, property_case}
+    opens = [(regular, "direct.py"), ("@hypothesis", "constants.py"),
+             ("@file:tests/test_guard.py", "collection.py"), ("@unknown", "unknown.py"),
+             ("uncollected::nested", "child.py"), ("baseline-failure", "held.py")]
+    index = source_index(opens, passed, {property_case}, passed | {"baseline-failure"})
+    metadata = {"input": "source", "python": "interpreter"}
+    path = tmp_path / "source-readers.json"
+    path.write_text(json.dumps({**index, **metadata}), encoding="utf-8")
+    readers, unknown = reader_cases(tmp_path, metadata, passed)
+    assert readers == {"direct.py": {regular}, "constants.py": {property_case}}
+    assert unknown == {"unknown.py", "child.py", "collection.py"}
+    with pytest.raises(ValueError, match="outside the passing baseline"):
+        reader_cases(tmp_path, metadata, {regular})
+
+
+def test_only_the_approved_baseline_failures_are_accepted(tmp_path):
+    from scripts.retirement.evidence import check_baseline
+
+    node = "tests/test_example.py::test_known"
+    phases = tmp_path / "phases"
+    phases.mkdir()
+    (phases / "worker.jsonl").write_text(json.dumps([node, "call", "failed", 0, []]) + "\n", encoding="utf-8")
+    meta = tmp_path / "baseline.json"
+    meta.write_text('{"exit": 1}', encoding="utf-8")
+    check_baseline(tmp_path, {(node, "call")})
+    for approved in (set(), {(node, "setup")}, {(node, "call"), ("unseen", "call")}):
+        with pytest.raises(ValueError, match="approved failure list"):
+            check_baseline(tmp_path, approved)
+    meta.write_text('{"exit": 2}', encoding="utf-8")
+    with pytest.raises(ValueError, match="approved failure list"):
+        check_baseline(tmp_path, {(node, "call")})

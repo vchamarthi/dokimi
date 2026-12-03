@@ -12,6 +12,7 @@ from contextlib import closing
 from pathlib import Path
 
 from scripts.retirement.matrix import passing, signature
+from scripts.retirement.readers import phase_outcomes
 from scripts.retirement.selection import spare_set
 
 
@@ -69,10 +70,20 @@ def catches_from(shards, count, signature):
     return catches
 
 
-def select(directory, shards, manifest, signature, reviewed, issue_linked):
+def check_baseline(directory, known_failures):
+    """Permit an explicitly reviewed set of failed case/phase pairs only on an ordinary test failure."""
+    status = json.loads((directory / "baseline.json").read_text(encoding="utf-8"))["exit"]
+    if not known_failures and not status:
+        return
+    states, _ = phase_outcomes(directory / "phases")
+    failures = {key for key, outcome in states.items() if outcome == "failed"}
+    if status != 1 or not known_failures or failures != set(known_failures):
+        raise ValueError("unmodified suite differs from its approved failure list")
+
+
+def select(directory, shards, manifest, signature, reviewed, issue_linked, known_failures=()):
     """Only cases explicitly reviewed for every never-remove category can enter the set."""
-    if json.loads((directory / "baseline.json").read_text(encoding="utf-8"))["exit"]:
-        raise ValueError("the unmodified suite must pass before proposing retirements")
+    check_baseline(directory, known_failures)
     passed, seconds, protected = cases_and_costs(directory)
     paths = {case: footprint for case, footprint in footprint_ids(directory).items() if case in passed}
     count = sum(file["breaks"] for file in manifest["files"].values())
@@ -90,12 +101,16 @@ def main():
     parser.add_argument("review", type=Path, help="JSON with reviewed eligible node IDs and issue_linked IDs")
     parser.add_argument("shards", type=Path, nargs="+")
     parser.add_argument("--full-suite", action="store_true")
+    parser.add_argument("--known-failures", type=Path,
+                        help="reviewed JSON pairs [pytest node ID, phase] expected on the unmodified suite")
     args = parser.parse_args()
     review = json.loads(args.review.read_text(encoding="utf-8"))
     manifest = json.loads(args.inventory.read_text(encoding="utf-8"))
     key = signature(args) + ("-full" if args.full_suite else "-cover")
+    known = ([tuple(pair) for pair in json.loads(args.known_failures.read_text(encoding="utf-8"))]
+             if args.known_failures else [])
     witnesses = select(args.baseline, args.shards, manifest, key,
-                       review["eligible"], review["issue_linked"])
+                       review["eligible"], review["issue_linked"], known)
     print(json.dumps(witnesses, indent=2, sort_keys=True))
 
 
