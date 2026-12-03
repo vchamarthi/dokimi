@@ -865,7 +865,7 @@ def test_explicit_sibling_owner_does_not_hide_a_local_missing_path(tmp_path):
     (other / "references").mkdir()
     (other / "references/types.md").write_text("## Types\n")
     entries = read_skill_manifest(tmp_path)
-    review = next(r for e, r in zip(entries, review_skills(entries)) if e.name == "router")
+    review = next(r for e, r in zip(entries, review_skills(entries), strict=True) if e.name == "router")
     assert [(f.line, f.message) for f in _path_findings(review)] == [
         (6, "'references/types.md' (in 'references/types.md') names no file in the skill directory; add the file or fix the path")
     ]
@@ -880,7 +880,7 @@ def test_missing_sibling_target_is_reported_even_if_local_copy_exists(tmp_path):
     (here / "references").mkdir()
     (here / "references/types.md").write_text("## Local types\n")
     entries = read_skill_manifest(tmp_path)
-    review = next(r for e, r in zip(entries, review_skills(entries)) if e.name == "router")
+    review = next(r for e, r in zip(entries, review_skills(entries), strict=True) if e.name == "router")
     assert [(f.line, f.message) for f in _path_findings(review)] == [
         (5, "'references/types.md' names no file in the referenced sibling skill 'engine'; fix the path")
     ]
