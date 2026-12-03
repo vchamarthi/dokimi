@@ -100,7 +100,7 @@ def _workflow_runners(scan: Scan) -> Iterator[tuple[str, str, str, str]]:
     scan.preload(paths)
     for path in paths:
         try:
-            workflow = yaml.load(scan.text(path), Loader=yaml.BaseLoader)
+            workflow = yaml.safe_load(scan.text(path))
         except (yaml.YAMLError, RecursionError):
             continue
         for command, directory in _steps(_mapping(workflow)):
