@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import math
 import random
 import statistics
 
@@ -121,6 +122,14 @@ def test_a_shift_smaller_than_one_float_step_still_separates_tied_sign_patterns(
         # Both scales cross the same tied sums. The smaller integers give a directly representable control.
         shifted = [float(factor * 1024 - direction) for factor in signs]
         assert test.p(direction * 1e-7) == sign_flip_p(shifted, seed=3, exact=True)
+
+
+def test_widely_separated_deltas_count_six_of_eight_sign_patterns():
+    """The shifted test uses exact sums when the deltas span more than 40 binary orders."""
+    large = 8192.0
+    small = 9 * 2.0**-31
+    deltas = [large, small, 1.5 * math.ulp(large) - small]
+    assert ShiftTest(deltas).p(0.0) == sign_flip_p(deltas, exact=True) == 6 / 8
 
 
 def test_the_interval_excludes_zero_exactly_when_p_is_below_005():
