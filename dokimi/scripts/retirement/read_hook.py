@@ -14,14 +14,15 @@ from pathlib import Path
 
 
 def collection_owner(frame):
-    constants = collection = False
+    source = provider = collection = False
     while frame is not None:
         code = frame.f_code
-        file = code.co_filename
-        constants |= file.endswith("/hypothesis/internal/constants_ast.py") and code.co_name == "_get_local_constants"
+        file = code.co_filename.replace(os.sep, "/")
+        source |= file.endswith("/hypothesis/internal/constants_ast.py") and code.co_name == "constants_from_module"
+        provider |= file.endswith("/hypothesis/internal/conjecture/providers.py") and code.co_name == "_get_local_constants"
         collection |= file.endswith("/_hypothesis_pytestplugin.py") and code.co_name == "pytest_collection_modifyitems"
         frame = frame.f_back
-    return "@hypothesis" if constants and collection else "@unknown"
+    return "@hypothesis" if source and provider and collection else "@unknown"
 
 
 def source_path(filename):

@@ -89,3 +89,20 @@ def test_only_the_approved_baseline_failures_are_accepted(tmp_path):
     meta.write_text('{"exit": 2}', encoding="utf-8")
     with pytest.raises(ValueError, match="approved failure list"):
         check_baseline(tmp_path, {(node, "call")})
+
+
+def test_only_hypothesis_collection_of_module_constants_uses_the_property_cases():
+    from types import SimpleNamespace
+
+    from scripts.retirement.read_hook import collection_owner
+
+    def frame(file, function, parent=None):
+        code = SimpleNamespace(co_filename="/site-packages/" + file, co_name=function)
+        return SimpleNamespace(f_code=code, f_back=parent)
+
+    hook = frame("_hypothesis_pytestplugin.py", "pytest_collection_modifyitems")
+    provider = frame("hypothesis/internal/conjecture/providers.py", "_get_local_constants", hook)
+    source = "hypothesis/internal/constants_ast.py"
+    assert collection_owner(frame(source, "constants_from_module", provider)) == "@hypothesis"
+    assert collection_owner(frame(source, "constants_from_module", hook)) == "@unknown"
+    assert collection_owner(provider) == "@unknown"
