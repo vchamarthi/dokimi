@@ -20,7 +20,7 @@ from dokimi.commands.inputs import placebo_text_for_arms_or_exit
 from dokimi.commands.novelty_run import (attach_panel, exit_if_analyze_partial,
                                          judge2_client, panel_clients, save_panel_verdicts, stamp,
                                          usable_cache_dir)
-from dokimi.utils import InputError
+from dokimi.files import InputError
 from dokimi.commands.novelty_flags import arms_from_spec, bundle_from_args, settings_from_args
 
 
@@ -42,7 +42,9 @@ def cmd_novelty_analyze(args: argparse.Namespace) -> None:
     )
 
     from dokimi.commands.novelty_budget import print_estimate_only, print_run_estimate
+    from dokimi.novelty import cli_preset
 
+    cli_preset.apply(args)
     artifact_bundle = bundle_from_args(args)
     settings = settings_from_args(args)
     record = settings.tier_record()
@@ -164,8 +166,14 @@ def cmd_novelty_probe(args: argparse.Namespace) -> None:
     from dokimi.novelty.probes import build_probe_set
     from dokimi.novelty.report import build_probe_record
     from dokimi.commands.novelty_budget import save_probe_measure
+    from dokimi.novelty import cli_preset
 
+    preset = cli_preset.apply(args, report=False)  # roles and refusals now; the warnings once the key is known
     atoms, saved_spans, saved = load_atoms_record(args.atoms)
+    if preset:
+        saved_extractor = saved.get("extractor")
+        cli_preset.print_report(preset, args.cli_preset, key_saved=True,
+                                key_extractor=saved_extractor if isinstance(saved_extractor, str) else None)
     key = parse_answer_key(saved.get("bundle"))  # parsed once at load; the check takes the record
     atoms = measured_atoms(args, atoms, saved, "probe")
     warn_unread(saved_spans, "the atoms probed here leave out whatever those spans assert")
