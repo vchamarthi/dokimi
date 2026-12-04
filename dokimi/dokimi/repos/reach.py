@@ -34,9 +34,8 @@ that escapes the tree, dangles or names a directory is listed as ``unresolved``
 and not probed.
 
 The workspace is a skeleton: guidance files, one probe file per guidance
-directory, and a one-commit git repository. Loading depends on paths and
-names, not on the rest of the tree, and a skeleton keeps a blob-less clone
-from fetching the whole repository.
+directory, and a one-commit git repository. Loading depends on paths and names.
+A skeleton keeps a blob-less clone from fetching the whole repository.
 """
 
 from __future__ import annotations
@@ -58,7 +57,8 @@ from typing import Any
 from dokimi import process
 from dokimi.atomic_write import write_bytes_in_place_or_atomic
 from dokimi.process_io import text_file_bytes
-from dokimi.utils import key_bytes, retry_writable
+from dokimi.digest import key_bytes
+from dokimi.files import retry_writable
 
 from .events import convert
 from .transcript import Transcript
@@ -68,6 +68,7 @@ from .manifest import RepoManifest, check_repo
 from .overlays import overlay_of
 from .reach_overlays import native_in_probe, overlay_report
 from .runner import SUPPORT_HOST
+from .sign_in import checked_version
 from .source import RepoTree, SourceError
 
 TOKEN_RE = re.compile(r"\bRC[0-9A-F]{6}\b")
@@ -547,8 +548,7 @@ def run_reach(
         if dry_run:
             return {"files": files, "runs": planned(probed, profile, model, kinds, only, bin_path, max_turns,
                                                     budget_usd, shadows)}
-        version_env = profile.env(base / "cfg-version")
-        version = profile.version(version_env, bin_path)
+        version = checked_version(profile, profile.env(base / "cfg-version"), model, bin_path, timeout_s, config_dir=base / "cfg-version", cwd=workspace)
         trace_dir = out_dir / "traces"
         trace_dir.mkdir(parents=True, exist_ok=True)
         for old in trace_dir.iterdir():  # traces/ is the record of this run only
