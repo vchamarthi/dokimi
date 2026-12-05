@@ -17,7 +17,7 @@ from dokimi.artifacts import is_run_id
 from dokimi.exit_codes import EXIT_INFRA, EXIT_INVALID, EXIT_USAGE
 from dokimi.runs import baseline, bundle
 from dokimi.runs.scan import existing_root, plain, runs_root
-from dokimi.utils import InputError
+from dokimi.files import InputError
 
 
 def _count(n: int, noun: str) -> str:
@@ -45,6 +45,10 @@ def cmd_runs_export(args: argparse.Namespace) -> None:
     if found.unlisted:
         print(f"left out: {_count(len(found.unlisted), 'file')} in the run directory that {bundle.RUN_FILE} "
               f"does not list (first: {plain(found.unlisted[0].as_posix())})", file=sys.stderr)
+    if found.unreadable:
+        n = len(found.unreadable)
+        print(f"left out: {n} {'directory' if n == 1 else 'directories'} in the run directory that cannot be "
+              f"listed (first: {plain(found.unreadable[0].as_posix())})", file=sys.stderr)
 
 
 def _import_root(args: argparse.Namespace) -> Path:
