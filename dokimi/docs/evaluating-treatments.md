@@ -126,6 +126,9 @@ python cli.py arms plugin-delta \
   --out results/arms/oneTBB-caveman-delta.json
 ```
 
+`--baseline baseline:NAME` reads the `arms.v1` artifact of the run a
+[runs baseline](runs.md#reading-a-baseline-baselinename) points to.
+
 The command writes a `plugin_delta.v1` artifact plus a Markdown report with
 judge-score deltas, token/cost deltas, and answer-length deltas. It refuses
 confounded comparisons where model, provider, harness, arms, baseline arm, or
@@ -594,6 +597,19 @@ python cli.py eval triggers generate --catalog <skills-checkout>/skills \
   hits, so on those queries it is stricter than the `skill-catalog:` arm; `skill-creator --target <skill>` (a catalog skill) writes an
   [anthropics/skills skill-creator](https://github.com/anthropics/skills/tree/main/skills/skill-creator)
   eval set; `eval triggers generate --format questions` writes `questions.v2` with `expected_skill` for the arm below.
+
+**From eval prompts that name their skill.** A skill-creator `evals/evals.json` whose prompts
+say "Use $my-skill to ..." tests the skill's content once loaded, never whether it triggers;
+`catalog check` warns `evals-name-skill` when more than half of a skill's prompts name it.
+`eval triggers derive` writes the same prompts with the name and its lead-in stripped, each
+labelled with its skill (free, no model):
+
+```bash
+python cli.py eval triggers derive <skills-checkout>/skills/*/ --out derived.json  # --format questions for the arm below
+```
+
+The summary counts the prompts it stripped and any that still name the skill (a spelling it
+did not recognise); edit those before using the set.
 
 **Proxy: the `skill-catalog:` arm.** Runs in the normal arms loop on any model, and the
 report gains a *Skill selection* table (accuracy, recall, recall (any), multi-load,
