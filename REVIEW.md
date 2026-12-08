@@ -6,15 +6,22 @@ SPDX-License-Identifier: Apache-2.0
 # Review guide
 
 For anyone reviewing a dokimi PR, person or agent. CI already enforces lint,
-types, coverage, growth, import layers and test quality (`AGENTS.md`); do not
-repeat what it checks.
+types, coverage, growth, import layers and test quality, and it breaks each
+changed line to see whether a test notices (`AGENTS.md`); do not repeat what
+it checks.
 
 `AGENTS.md` directs reviewer agents here. Copilot gets the same pointer from
 `.github/copilot-instructions.md`. The author-side checklist is in the
 "Before opening a PR" section of `AGENTS.md`.
 
 Start with the full diff. Check each changed file for independent defects
-before reproducing individual findings.
+before reproducing individual findings. Read the callers of what changed, and
+the commit that last touched a line when a check there looks deliberate.
+
+Spend the review in this order: a wrong result, lost data or a broken stored
+record; a broken contract (exit code, JSON shape, documented flag); a boundary
+`SECURITY.md` names; behaviour that differs by platform or under concurrency;
+then a doc or test that claims what the code does not do.
 
 ## What a defect looks like here
 
@@ -68,9 +75,15 @@ review.
 
 ## How to raise a finding
 
-- Name the file and line, and show the input that breaks it: a command, a
-  failing test or a mutation that the tests still pass. A finding found by
-  running code lands far more often than one found by reading.
+- Name the file and line, and show the input that breaks it: a command or a
+  failing test. A finding found by running code lands far more often than one
+  found by reading.
+- Leave out what you could not show. If it still matters, ask it as one
+  question, not as a finding.
+- Test strength on changed lines belongs to CI: its mutation job lists each
+  surviving mutant in one PR comment ("Before opening a PR" in `AGENTS.md`).
+  Do not run mutants of your own or repeat that list. Raise a weak test only
+  together with the wrong behaviour it lets through, shown by a run.
 - Name the bug class and related sites within the PR's scope.
 - Include an inline suggestion when a fix and its test are short.
 - Every finding is must-fix: post only what you would request changes for,
@@ -93,7 +106,8 @@ review.
 ## Rounds
 
 - After the first round, review what changed since and the code that calls
-  it.
+  it. A new finding on code that did not change since your last round says
+  why that round missed it.
 - Re-run the original failing input on every fix, including fixes the
   reviewer pushed.
 - If a PR is still collecting must-fix findings after three rounds, step back
