@@ -5,8 +5,12 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
 
+from dokimi.artifacts import load_artifact
 from dokimi.gate.novelty_gate import (
     evaluate_novelty,
     format_novelty_block,
@@ -15,6 +19,7 @@ from dokimi.gate.novelty_gate import (
 from dokimi.subjects.novelty_track import (
     build_novelty_block,
     load_novelty_artifacts,
+    novelty_cell,
     novelty_warnings,
 )
 
@@ -341,6 +346,62 @@ def test_the_aggregate_malformed_rate_cannot_be_hidden_by_the_per_kind_rows():
     }))
     check = _named(verdict, "probe_wording_fidelity")
     assert (check.passed, check.value) == (False, 0.9)
+
+
+_NAN = float("nan")
+
+
+@pytest.mark.parametrize(("total", "kind", "named"), [
+    pytest.param(_NAN, 0.0, "the aggregate", id="nan-total-clean-kinds"),
+    pytest.param(0.0, _NAN, "kind paraphrase", id="nan-kind"),
+    pytest.param(_NAN, _NAN, "the aggregate", id="nan-both"),
+    pytest.param(float("inf"), 0.0, "the aggregate", id="inf-total"),
+    pytest.param(0.0, float("-inf"), "kind paraphrase", id="-inf-kind"),
+    pytest.param("0.1", 0.0, "the aggregate", id="string-total"),
+    pytest.param(0.0, True, "kind paraphrase", id="bool-kind"),
+])
+def test_a_malformed_rate_that_is_not_a_finite_number_fails_the_check_with_no_value(total, kind, named):
+    """#1778: a malformed rate that is not a finite number fails the check, where a NaN total passed."""
+    verdict = evaluate_novelty(_artifact(probes={
+        "n_probes": 10, "malformed_rate": total,
+        "by_kind": {"paraphrase": {"generated": 10, "rejected": 0, "malformed_rate": kind}},
+    }))
+    check = _named(verdict, "probe_wording_fidelity")
+    assert (check.passed, check.value) == (False, None)
+    assert f"malformed rate of {named} is " in check.message and "not a finite number" in check.message
+
+
+def test_a_nan_total_over_no_kind_rows_fails_the_check():
+    """#1778: the aggregate is tested even when no kind row is."""
+    verdict = evaluate_novelty(_artifact(probes={"n_probes": 10, "malformed_rate": _NAN, "by_kind": {}}))
+    check = _named(verdict, "probe_wording_fidelity")
+    assert (check.passed, check.value, check.measured) == (False, None, True)
+
+
+def test_a_kind_row_with_no_rate_still_reads_as_zero():
+    """#1778: the finiteness test leaves a kind row with no rate reading 0, as before."""
+    verdict = evaluate_novelty(_artifact(probes={
+        "n_probes": 10, "malformed_rate": 0.1, "by_kind": {"paraphrase": {"generated": 10, "rejected": 1}}}))
+    check = _named(verdict, "probe_wording_fidelity")
+    assert (check.passed, check.value) == (True, 0.1)
+
+
+@pytest.mark.parametrize(("total", "kind", "value"), [(0.9, 0.0, 0.9), (_NAN, 0.0, None), (0.0, _NAN, None)])
+def test_the_cell_of_a_novelty_json_with_a_nan_rate_loads_and_holds_no_nan(tmp_path, total, kind, value):
+    """#1778, the issue's repro: ``load_artifact`` accepts the NaN (the schema's bounds do not refuse it), then the gate's caller."""
+    fixture = json.loads((Path(__file__).parent / "fixtures" / "artifacts" / "novelty.v1.json").read_text(encoding="utf-8"))
+    probes = {"n_probes": 10, "malformed_rate": total,
+              "by_kind": {"paraphrase": {"generated": 10, "kept": 10, "rejected": 0, "malformed_rate": kind}}}
+    path = tmp_path / "novelty.json"
+    path.write_text(json.dumps({**fixture, "probes": probes}), encoding="utf-8")
+
+    cell = novelty_cell(load_artifact("novelty", path))
+
+    check = next(c for c in cell["gate"]["checks"] if c["name"] == "probe_wording_fidelity")
+    assert (check["passed"], check["value"]) == (False, value)
+    assert "NaN" not in json.dumps(cell["gate"])
+
+
 def test_an_atom_whose_kinds_disagree_is_reported_as_wording_dependent():
     verdict = evaluate_novelty(_artifact(items={"kind_agreement": {
         "full": {"arm": "full", "n_atoms_multi_kind": 40, "n_agree": 24,
@@ -462,6 +523,48 @@ def test_the_coverage_floor_is_a_threshold():
     loose = _named(evaluate_novelty(artifact, {"min_conflict_coverage": 0.9}), "harmful_atoms")
     assert loose.measured is True and loose.passed is True
     assert "7139 of 7140 atom pairs were compared" in loose.message
+
+
+NAN = float("nan")
+
+
+def test_a_nan_conflict_coverage_floor_is_not_a_cleared_check():
+    # 1 of 10 pairs compared: a floor of 0.5 reports a count of 0 as not measured, and so does a NaN one.
+    artifact = _artifact(conflict_coverage={"pairs_compared": 1, "pairs_total": 10})
+    for floor in (0.5, NAN):
+        check = _named(evaluate_novelty(artifact, {"min_conflict_coverage": floor}), "harmful_atoms")
+        assert check.measured is False and check.value is None
+        assert "compared 1 of 10 atom pairs" in check.message
+        assert "not a cleared check" in (uncleared_conflicts(artifact, {"min_conflict_coverage": floor}) or "")
+
+
+def test_a_nan_frac_read_floor_does_not_judge_dead_tokens_on_a_remnant():
+    spans = {"frac_carrying_nothing": 0.0, "capped_atom_set": False, "tokens": 100,
+             "n_unread": 49, "tokens_unread": 98}
+    for floor in (0.8, NAN):
+        verdict = evaluate_novelty(_artifact(spans=spans), {"min_frac_read": floor})
+        check = _named(verdict, "dead_tokens")
+        assert not check.measured and check.passed and check.value == 0.0
+        assert "figure about the read remnant" in check.message
+        assert "dead_tokens" in verdict.not_measured
+
+
+def test_a_nan_kind_agreement_floor_reports_the_worst_arm_as_thin():
+    rows = {"seed0.json": {"arm": "full", "n_atoms_multi_kind": 1, "n_agree": 0, "agreement": 0.0, "disagreeing": []},
+            "seed1.json": {"arm": "full", "n_atoms_multi_kind": 20, "n_agree": 19, "agreement": 0.95, "disagreeing": []}}
+    finite = _named(evaluate_novelty(_artifact(items={"kind_agreement": rows}),
+                                     {"min_atoms_for_kind_agreement": 5}), "probe_kind_agreement")
+    # Against a finite floor the one-atom row is thin and ranks after the wide one, which is judged.
+    assert finite.measured is True and finite.value == 0.95
+    check = _named(evaluate_novelty(_artifact(items={"kind_agreement": rows}),
+                                    {"min_atoms_for_kind_agreement": NAN}), "probe_kind_agreement")
+    # Against a NaN one every row is thin, so the rank falls back to agreement and the worse row is reported, not judged.
+    assert check.measured is False and check.passed is True and check.value == 0.0
+    assert "fewer than nan multi-kind atoms" in check.message
+    one = {"a": {"arm": "a", "n_atoms_multi_kind": 1, "n_agree": 1, "agreement": 1.0, "disagreeing": []}}
+    check = _named(evaluate_novelty(_artifact(items={"kind_agreement": one}),
+                                    {"min_atoms_for_kind_agreement": NAN}), "probe_kind_agreement")
+    assert check.measured is False and check.passed is True
 
 
 def test_a_capped_atom_set_does_not_clear_harmful_atoms():
