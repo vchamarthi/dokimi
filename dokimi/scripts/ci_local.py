@@ -211,6 +211,8 @@ class Context:
             "github.workspace": str(REPO),
             "steps.changes.outputs.code": "true",
             "vars.MUTATION_GATE": "",  # unset, as it ships: the mutation step warns locally and in CI alike
+            "inputs.release": False,  # a local run is a PR's checks, not the release gate (gate.yml)
+            "needs.static.result": "success",  # the jobs run in order and stop at a failure
             "contains(github.event.pull_request.labels.*.name, 'schema-break-ok')": "false",
             "contains(github.event.pull_request.labels.*.name, 'skip-changelog')": "false",
         }
