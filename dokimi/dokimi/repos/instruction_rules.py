@@ -4,7 +4,7 @@
 """Instruction files coding harnesses read, and the part of the tree each one applies to.
 
 The table is what each harness documents, not what a given version does: ``repo reach``
-measures that. Every rule that matches a path gives its own record, so ``AGENTS.md`` and
+measures that. Harnesses with the same scope and activation share a record, so ``AGENTS.md`` and
 ``CLAUDE.md`` at the root are two records, and a nested ``CLAUDE.md`` is path-scoped.
 """
 
@@ -17,7 +17,7 @@ from typing import Any, Callable
 
 LARGE_INSTRUCTION_BYTES = 200_000  # a file this big costs a session a large share of its context
 
-AGENTS_MD = ("codex", "github-copilot", "cursor", "windsurf", "cline", "generic")
+AGENTS_MD = ("codex", "github-copilot", "cursor", "windsurf", "cline", "generic", "kiro")
 
 
 @dataclass(frozen=True)  # mutation-ok[flip-bool]: nothing assigns to a Rule; frozen only guards the table against edits
@@ -33,6 +33,7 @@ class Rule:
     nested: tuple[str, str] | None = None  # (scope, activation) when the file is below the root
     notes: tuple[str, ...] = ()
     globs: tuple[str, ...] = ()  # the files the rule matches, as manifest globs; none for a local-private rule
+    unless: tuple[str, ...] = ()
     skill_reference: bool = False  # the file belongs to the skill whose SKILL.md is above it; its directory is that skill's
 
 
@@ -107,11 +108,11 @@ _SKILL_FILE_NOTES = ("a file of a skill other than its SKILL.md: read when SKILL
 
 
 def _claude_skill_file(p: str) -> bool:
-    return re.match(r"^\.claude/skills/(.+/)?" + _SKILL_FILE, p) is not None
+    return re.match(r"^(?:.+/)?\.claude/skills/(.+/)?" + _SKILL_FILE, p) is not None
 
 
 def _codex_skill_file(p: str) -> bool:
-    return re.match(r"^\.(codex|agents)/skills/(.+/)?" + _SKILL_FILE, p) is not None
+    return re.match(r"^(?:.+/)?\.(codex|agents)/skills/(.+/)?" + _SKILL_FILE, p) is not None
 
 
 def is_skill_file(path: str) -> bool:
@@ -129,25 +130,51 @@ RULES: tuple[Rule, ...] = (
     Rule(_named("AGENTS.md"), AGENTS_MD, "root", "always", globs=("AGENTS.md",)),
     Rule(_nested("AGENTS.md"), AGENTS_MD, "path-specific", "path-scoped", directory=_parent,
          globs=("*/**/AGENTS.md",)),
+    Rule(_named("AGENTS.md"), ("junie",), "root", "always", globs=("AGENTS.md",),
+         unless=(".junie/AGENTS.md",)),
+    Rule(_either("AGENTS.md"), ("claude-code",), "root", "always", directory=_parent,
+         nested=("path-specific", "path-scoped"), globs=("**/AGENTS.md",),
+         unless=("CLAUDE.md", "CLAUDE.local.md", ".claude/CLAUDE.md")),
     Rule(_either("AGENTS.override.md"), ("codex",), "root", "always", directory=_parent,
          nested=("path-specific", "path-scoped"), globs=("**/AGENTS.override.md",)),
     Rule(_named("CLAUDE.md"), ("claude-code", "github-copilot"), "root", "always", globs=("CLAUDE.md",)),
-    Rule(_named(".claude/CLAUDE.md"), ("claude-code",), "root", "always", globs=(".claude/CLAUDE.md",)),
+    Rule(_named(".claude/CLAUDE.md"), ("claude-code", "github-copilot"), "root", "always", globs=(".claude/CLAUDE.md",)),
     Rule(_nested("CLAUDE.md", but=(".claude/CLAUDE.md",)), ("claude-code",), "path-specific", "path-scoped",
          directory=_parent, globs=("*/**/CLAUDE.md",)),
     Rule(_either("CLAUDE.local.md"), ("claude-code",), "local-private", "always", directory=_parent,
          local_private=True, notes=("personal file; a session of someone else does not see it",)),
     Rule(_under(".claude/rules/", r"\.md$"), ("claude-code",), "unknown", "unknown",
          notes=("activation depends on the rule's frontmatter",), globs=(".claude/rules/**/*.md",)),
-    Rule(_under(".claude/skills/", r"(^|/)SKILL\.md$"), ("claude-code",), "capability", "on-demand",
-         directory=_parent, globs=(".claude/skills/**/SKILL.md",)),
-    Rule(lambda p: re.match(r"^\.(codex|agents)/skills/(.+/)?SKILL\.md$", p) is not None, ("codex",),
+    Rule(lambda p: re.fullmatch(r"(?:.+/)?\.claude/skills/(.+/)?SKILL\.md", p) is not None,
+         ("claude-code",), "capability", "on-demand",
+         directory=_parent, globs=("**/.claude/skills/**/SKILL.md",)),
+    Rule(lambda p: re.match(r"^(?:.+/)?\.(codex|agents)/skills/(.+/)?SKILL\.md$", p) is not None, ("codex",),
          "capability", "on-demand", directory=_parent,
-         globs=(".codex/skills/**/SKILL.md", ".agents/skills/**/SKILL.md")),
+         globs=("**/.codex/skills/**/SKILL.md", "**/.agents/skills/**/SKILL.md")),
     Rule(_claude_skill_file, ("claude-code",), "capability", "on-demand", notes=_SKILL_FILE_NOTES,
-         globs=(".claude/skills/**/?*.md",), skill_reference=True),
+         globs=("**/.claude/skills/**/?*.md",), skill_reference=True),
     Rule(_codex_skill_file, ("codex",), "capability", "on-demand", notes=_SKILL_FILE_NOTES,
-         globs=(".codex/skills/**/?*.md", ".agents/skills/**/?*.md"), skill_reference=True),
+         globs=("**/.codex/skills/**/?*.md", "**/.agents/skills/**/?*.md"), skill_reference=True),
+    Rule(lambda p: re.fullmatch(r"\.(cline|clinerules|claude)/skills/[^/]+/SKILL\.md", p) is not None,
+         ("cline",), "capability", "on-demand", directory=_parent,
+         globs=(".cline/skills/*/SKILL.md", ".clinerules/skills/*/SKILL.md", ".claude/skills/*/SKILL.md")),
+    Rule(lambda p: re.fullmatch(r"\.(cursor|agents)/skills/[^/]+/SKILL\.md", p) is not None,
+         ("cursor",), "capability", "on-demand", directory=_parent,
+         globs=(".cursor/skills/*/SKILL.md", ".agents/skills/*/SKILL.md")),
+    Rule(lambda p: re.fullmatch(r"\.(gemini|agents)/skills/[^/]+/SKILL\.md", p) is not None,
+         ("gemini",), "capability", "on-demand", directory=_parent,
+         globs=(".gemini/skills/*/SKILL.md", ".agents/skills/*/SKILL.md")),
+    Rule(lambda p: re.fullmatch(r"\.(github|claude|agents)/skills/[^/]+/SKILL\.md", p) is not None,
+         ("github-copilot",), "capability", "on-demand", directory=_parent,
+         globs=(".github/skills/*/SKILL.md", ".claude/skills/*/SKILL.md", ".agents/skills/*/SKILL.md")),
+    Rule(lambda p: re.fullmatch(r"\.(kiro|agents)/skills/[^/]+/SKILL\.md", p) is not None,
+         ("kiro",), "capability", "on-demand", directory=_parent,
+         globs=(".kiro/skills/*/SKILL.md", ".agents/skills/*/SKILL.md")),
+    Rule(lambda p: re.fullmatch(r"\.(devin|windsurf|agents)/skills/[^/]+/SKILL\.md", p) is not None,
+         ("windsurf",), "capability", "on-demand", directory=_parent,
+         globs=(".devin/skills/*/SKILL.md", ".windsurf/skills/*/SKILL.md", ".agents/skills/*/SKILL.md")),
+    Rule(_under(".github/prompts/", r"\.prompt\.md$"), ("github-copilot",), "capability", "manual",
+         globs=(".github/prompts/**/*.prompt.md",)),
     Rule(_named(".github/copilot-instructions.md"), ("github-copilot",), "root", "always",
          globs=(".github/copilot-instructions.md",)),
     Rule(_under(".github/instructions/", r"\.instructions\.md$"), ("github-copilot",), "path-specific",
@@ -166,12 +193,31 @@ RULES: tuple[Rule, ...] = (
     Rule(_named("GEMINI.md"), ("gemini", "github-copilot"), "root", "always", globs=("GEMINI.md",)),
     Rule(_nested("GEMINI.md"), ("gemini",), "path-specific", "path-scoped", directory=_parent,
          globs=("*/**/GEMINI.md",)),
-    Rule(_under(".windsurf/rules/", r"\.md$"), ("windsurf",), "unknown", "unknown",
-         globs=(".windsurf/rules/**/*.md",)),
+    Rule(lambda p: re.fullmatch(r"(?:.+/)?\.(devin|windsurf)/rules/.*\.md", p) is not None,
+         ("windsurf",), "unknown", "unknown",
+         globs=("**/.devin/rules/**/*.md", "**/.windsurf/rules/**/*.md")),
+    Rule(_named(".devin/global_rules.md"), ("windsurf",), "root", "always",
+         globs=(".devin/global_rules.md",)),
+    Rule(_named(".windsurf/global_rules.md"), ("windsurf",), "root", "always",
+         globs=(".windsurf/global_rules.md",), unless=(".devin/global_rules.md",)),
+    Rule(_under(".kiro/steering/", r"\.md$"), ("kiro",), "unknown", "unknown",
+         globs=(".kiro/steering/**/*.md",)),
+    Rule(_under(".amazonq/rules/", r"\.md$"), ("amazon-q",), "root", "always",
+         globs=(".amazonq/rules/**/*.md",)),
+    Rule(_named(".junie/AGENTS.md"), ("junie",), "root", "always", globs=(".junie/AGENTS.md",)),
+    Rule(_named(".junie/playbook.md"), ("junie",), "root", "always", globs=(".junie/playbook.md",),
+         unless=(".junie/AGENTS.md",)),
+    Rule(_under(".junie/rules/", r"^[^/]*\.md$"), ("junie",), "root", "always",
+         globs=(".junie/rules/*.md",), unless=(".junie/AGENTS.md",)),
+    Rule(lambda p: p == ".junie/guidelines.md" or re.fullmatch(r"\.junie/guidelines/.+\.md", p) is not None,
+         ("junie",), "legacy", "always", globs=(".junie/guidelines.md", ".junie/guidelines/**/?*.md"),
+         legacy=True, unless=(".junie/AGENTS.md", "AGENTS.md")),
     Rule(_named(".windsurfrules"), ("windsurf", "cline"), "legacy", "always", legacy=True,
          globs=(".windsurfrules",)),
     Rule(_under(".clinerules/", r"\.(md|txt)$"), ("cline",), "root", "unknown",
          globs=(".clinerules/**/*.md", ".clinerules/**/*.txt")),
+    Rule(_under(".cline/rules/", r"\.(md|txt)$"), ("cline",), "root", "unknown",
+         globs=(".cline/rules/**/*.md", ".cline/rules/**/*.txt")),
     Rule(_named(".clinerules"), ("cline",), "legacy", "always", legacy=True, globs=(".clinerules",)),
     Rule(_under(".roo/rules/", r"\.(md|txt)$"), ("roo-code",), "root", "always",
          globs=(".roo/rules/**/*.md", ".roo/rules/**/*.txt")),
@@ -196,14 +242,14 @@ def instruction_globs() -> tuple[str, ...]:
 
 
 def detect_instructions(files: list[str], sizes: dict[str, int] | None = None) -> list[Instruction]:
-    """One record per (file, matching rule), sorted by path."""
-    out: list[Instruction] = []
-    # Claude Code reads AGENTS.md only when the repository has no CLAUDE.md.
-    claude_reads_agents = not {"CLAUDE.md", ".claude/CLAUDE.md"} & set(files)
+    """Combine harnesses with the same scope and activation, sorted by path."""
+    out: dict[tuple[str, str, str], Instruction] = {}
+    paths = set(files)
     skills = {_parent(f) for f in files if posixpath.basename(f) == "SKILL.md" and any(r.match(f) for r in RULES)}
     for path in files:
+        ancestors = ("", *(d + "/" for d in _ancestors(path)))
         for rule in RULES:
-            if not rule.match(path):
+            if not rule.match(path) or any(parent + other in paths for parent in ancestors for other in rule.unless):
                 continue
             nested = rule.nested is not None and "/" in path
             scope, activation = rule.nested if nested and rule.nested else (rule.scope, rule.activation)
@@ -212,12 +258,14 @@ def detect_instructions(files: list[str], sizes: dict[str, int] | None = None) -
                                notes=list(rule.notes))
             if rule.skill_reference:
                 item.directory = next((d for d in _ancestors(path) if d in skills), None)
-            if path == "AGENTS.md" and claude_reads_agents:
-                item.harnesses.append("claude-code")
             size = (sizes or {}).get(path)
             if size is not None:
                 item.size_bytes = size
                 if size > LARGE_INSTRUCTION_BYTES:
                     item.notes.append(f"{size} bytes: loading it costs a large share of a session's context")
-            out.append(item)
-    return sorted(out, key=lambda i: (i.path, i.scope))
+            key = (path, scope, activation)
+            if key in out:
+                out[key].harnesses.extend(h for h in item.harnesses if h not in out[key].harnesses)
+            else:
+                out[key] = item
+    return sorted(out.values(), key=lambda i: (i.path, i.scope))

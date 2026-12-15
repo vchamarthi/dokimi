@@ -9,6 +9,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from dokimi.artifacts import schema_errors
 from dokimi.cli import build_parser
 from dokimi.repos import WorkTree
@@ -25,7 +27,7 @@ TREE = {
     "CLAUDE.local.md": "Mine: `src/gone_local.py`.\n",
 }
 UNSCANNED = [
-    ".claude/skills/build/SKILL.md (claude-code)",
+    ".claude/skills/build/SKILL.md (claude-code, cline, github-copilot)",
     ".cursor/rules/style.mdc (cursor)",
     ".github/instructions/python/tests.instructions.md (github-copilot)",
     "CLAUDE.md (claude-code, github-copilot)",
@@ -170,3 +172,31 @@ def test_a_manifest_file_with_instructions_all_is_read(tmp_path, capsys):
     args = build_parser().parse_args(["repo", "scan", str(root), "--json", "--manifest-file", str(manifest)])
     args.func(args)
     assert _fails(json.loads(capsys.readouterr().out)["data"]) == FAILED
+
+
+@pytest.mark.parametrize("guidance", [None, "{instructions: all}"])
+@pytest.mark.parametrize("path", [
+    ".kiro/steering/python.md", ".junie/playbook.md", ".junie/rules/python.md",
+    ".devin/global_rules.md", ".windsurf/global_rules.md",
+])
+@pytest.mark.parametrize("broken", [False, True])
+def test_vendor_guidance_is_claim_checked_with_implicit_and_all_manifests(tmp_path, capsys, guidance, path, broken):
+    """Contract §8: both default and explicit all-instructions scans check these loaded families."""
+    text = "See [the guide](missing.md).\n" if broken else "Use Python.\n"
+    root = _repo(tmp_path, guidance, {"AGENTS.md": "Use Python.\n", path: text})
+    payload, code = _scan(capsys, root, "--fail-on", "fail")
+    assert set(payload["files"]) == {"AGENTS.md", path}
+    assert payload["incomplete"] is False
+    assert payload["warnings"] == []
+    failures = [c for c in payload["claims"] if c["status"] == "fail"]
+    assert {c["file"] for c in failures} == ({path} if broken else set())
+    assert code == int(broken)
+
+
+@pytest.mark.parametrize("guidance", [None, "{instructions: all}"])
+def test_kiro_only_repository_has_a_complete_scan(tmp_path, capsys, guidance):
+    root = _repo(tmp_path, guidance, {".kiro/steering/python.md": "Use Python.\n"})
+    payload, code = _scan(capsys, root, "--fail-on", "fail")
+    assert payload["files"] == [".kiro/steering/python.md"]
+    assert payload["incomplete"] is False
+    assert code == 0

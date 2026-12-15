@@ -76,6 +76,11 @@ _MODEL_REF = "model_ref"
 
 CONCEPTS: tuple[Concept, ...] = (
     Concept(
+        name="vendor_rules",
+        help="the vendor packs to check and whether to use their scheduled cadence",
+        canonical=(Flag("--vendor", "VENDOR", repeatable=True), Flag("--due", kind="flag")),
+    ),
+    Concept(
         name="model",
         help="the model under test",
         canonical=(Flag("--model", "PROVIDER/MODEL", _MODEL_REF,

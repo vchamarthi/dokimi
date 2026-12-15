@@ -30,6 +30,7 @@ from dokimi.commands import (
     evaluate,
     explore,
     memory,
+    rules,
     orchestrate,
     personas,
     questions,
@@ -315,6 +316,7 @@ def build_parser() -> argparse.ArgumentParser:
     scorecard_build.register(sub)
     repo.register(sub, positive_int, eval_sub)  # repo; eval check
     tools.register(sub, positive_int)           # tools (tool-choice probes)
+    rules.register(sub)
     memory.register(sub, positive_int)          # memory: lint, brief, diff (#728)
     context.register(sub, positive_int)         # trace: inspect, consistency, prefilter (#94 M2)
     runs.register(sub, positive_int)            # runs (the artifacts under the runs root)

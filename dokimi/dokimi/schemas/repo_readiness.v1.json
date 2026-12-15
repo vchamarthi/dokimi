@@ -40,6 +40,20 @@
     },
     "files": {"type": "array", "items": {"type": "string"}, "description": "Every file the guidance globs (guidance.globs) and also_scan match: the guidance files and the also_scan docs, including a match the scan could not read (a warning `guidance file not scanned` names it)."},
     "also_scan_files": {"type": "array", "items": {"type": "string"}, "description": "The files of `files` that come only from also_scan: no guidance glob matches them. The guidance files are the rest of `files`. Absent from files saved before it; read it as an empty list."},
+    "vendor_rules": {
+      "type": "object", "required": ["compatible_vendors", "files"],
+      "properties": {
+        "targets": {"type": "array", "items": {"type": "string"}},
+        "compatible_vendors": {"type": "array", "items": {"type": "string"}},
+        "files": {"type": "array", "items": {
+          "type": "object", "required": ["vendor", "path", "rule", "source", "suggestions"],
+          "properties": {
+            "vendor": {"type": "string"}, "path": {"type": "string"}, "rule": {"type": "string"},
+            "source": {"type": "string"}, "guidance": {"type": "boolean"}, "suggestions": {"type": "array", "items": {"type": "string"}}
+          }
+        }}
+      }
+    },
     "adapters": {
       "type": "array",
       "items": {"enum": ["bazel", "make", "cmake", "pytest", "pre-commit"]}

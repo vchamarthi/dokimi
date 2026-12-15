@@ -12,9 +12,11 @@ payload. No LLM call, no network beyond fetching the snapshot.
 from __future__ import annotations
 
 import posixpath
+from datetime import datetime, timezone
 from typing import Any
 
 from ..instruction_rules import detect_instructions
+from ..vendor_rules.scan import scan_rules
 from ..manifest import RepoManifest, match_glob
 from ..source import RepoTree, SourceError
 from ..static import STATUS_CLASSES, check_static, status_class
@@ -106,6 +108,7 @@ def scan_repo(tree: RepoTree, manifest: RepoManifest, static: dict[str, Any] | N
     because the repository knows its own rules better. ``typecheck`` adds the
     ``python_fence`` claims (§8.2); None leaves the Python fences unchecked.
     """
+    vendor_report = scan_rules(tree, manifest.source_url, datetime.now(timezone.utc).date())
     files = guidance_files(tree, manifest, also)
     if manifest_files is None:
         manifest_files = (manifest.path, *_link_target(tree, manifest.path))
@@ -169,6 +172,7 @@ def scan_repo(tree: RepoTree, manifest: RepoManifest, static: dict[str, Any] | N
         "also_scan_files": also_scan_docs(files, manifest, also),
         "adapters": adapters,
         "adapters_detected": detected,
+        "vendor_rules": vendor_report,
         "counts": _counts(claims),
         "by_source": {"framework": _counts(framework),
                       "repository": None if static_info is None else _counts(repository)},

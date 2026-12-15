@@ -47,8 +47,9 @@ def test_repo_inspect_lists_the_skills_of_all_three_project_directories(tmp_path
     listed = {i["path"]: (i["harnesses"], i["scope"], i["activation"], i["directory"])
               for i in json.loads(out)["data"]["instructions"]}
     assert {p: v for p, v in listed.items() if p != "AGENTS.md"} == {
-        ".claude/skills/c/SKILL.md": (["claude-code"], "capability", "on-demand", ".claude/skills/c"),
-        ".agents/skills/a/SKILL.md": (["codex"], "capability", "on-demand", ".agents/skills/a"),
+        ".claude/skills/c/SKILL.md": (["claude-code", "cline", "github-copilot"], "capability", "on-demand", ".claude/skills/c"),
+        ".agents/skills/a/SKILL.md": (["codex", "cursor", "gemini", "github-copilot", "kiro", "windsurf"],
+                                          "capability", "on-demand", ".agents/skills/a"),
         ".codex/skills/b/SKILL.md": (["codex"], "capability", "on-demand", ".codex/skills/b"),
     }
 
@@ -72,8 +73,8 @@ def test_a_manifest_with_narrow_globs_is_warned_about_a_codex_skill_it_skips(tmp
         "schema: repo_manifest.v1\nid: r3\nguidance:\n  globs: ['AGENTS.md']\n", encoding="utf-8")
     out, _ = _run(capsys, "repo", "scan", str(root), "--manifest", ".github/dokimi/repo.yaml", "--json")
     warned = [w.split(";")[0] for w in json.loads(out)["data"]["warnings"]]
-    assert warned == ["instruction file not scanned: .agents/skills/a/SKILL.md (codex)",
-                      "instruction file not scanned: .claude/skills/c/SKILL.md (claude-code)",
+    assert warned == ["instruction file not scanned: .agents/skills/a/SKILL.md (codex, cursor, gemini, github-copilot, kiro, windsurf)",
+                      "instruction file not scanned: .claude/skills/c/SKILL.md (claude-code, cline, github-copilot)",
                       "instruction file not scanned: .codex/skills/b/SKILL.md (codex)"]
 
 

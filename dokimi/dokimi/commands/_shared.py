@@ -119,6 +119,18 @@ def _scanned_files_text(payload: dict) -> str:
     return text + (f" and {docs} also_scan doc{'' if docs == 1 else 's'}" if docs else "")
 
 
+def _print_vendor_rules(payload: dict) -> None:
+    """The vendor formats the tree targets, the vendors that read it, and each file's suggestions with its source."""
+    vendors = payload.get("vendor_rules") or {}
+    if vendors.get("targets"):
+        print("  detected guidance formats: " + ", ".join(vendors["targets"]))
+    if vendors.get("compatible_vendors"):
+        print("  compatible vendor formats: " + ", ".join(vendors["compatible_vendors"]))
+    for row in vendors.get("files", ()):
+        for suggestion in row["suggestions"]:
+            print(f"  {row['vendor']} · {row['path']}: {suggestion} ({row['source']})")
+
+
 def print_scan_text(manifest, payload: dict, written: list[str]) -> None:
     """The text report of ``repo scan``: the counts, the warnings, the typecheck and static lines, the FAIL lines,
     then a ``wrote`` line for each of ``written``."""
@@ -135,6 +147,7 @@ def print_scan_text(manifest, payload: dict, written: list[str]) -> None:
         print(f"  warning: {warning}")
     if payload["incomplete"]:
         print(f"  incomplete: {'; '.join(payload['incomplete_reasons'])} (repo scan --fail-on fail exits 1)")
+    _print_vendor_rules(payload)
     tc = payload["typecheck"]
     if tc is not None:
         where = tc["python"] or "no --python-env: unknown"

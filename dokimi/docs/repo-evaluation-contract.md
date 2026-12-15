@@ -3452,6 +3452,12 @@ a rule whose `paths` pattern is invalid is counted lazy by `repo budget`, and a 
 A rule the tree cannot list (a link to the rules directory, a root `.claude` link, a submodule at `.claude` or under
 `.claude/rules`, a dangling link) makes the scan `incomplete`. They are named by path, so a tree without them gets no warning.
 
+Repository scans also match files against the installed [vendor rulebook](reach-matrix.md#reviewing-the-vendor-rulebook).
+The optional `vendor_rules` section lists compatible vendors and their per-file suggestions with source links.
+The default scan and `guidance.instructions: all` use the same instruction inventory, including recognized vendor rule files.
+An explicit manifest with only `guidance.globs` selects its own claim-check files.
+The accepted pack supplies the verification dates and default budgets. Vendor format suggestions are advisory.
+
 ### Check a task and run a comparison
 
 For the workspace and container requirements, see §3 and §1.1. The grader emits `repo_grade.v1` (§4.2). Run the self-check (§4.3) before starting agent runs.
