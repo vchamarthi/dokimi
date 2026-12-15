@@ -298,7 +298,10 @@ formats do not read the key.
   `Dockerfile` or `docker-compose.yaml` are copied into `environment.workdir`,
   else the image's `WORKDIR`, else `/` (Harbor's
   `should_upload_environment_dir`). A top-level
-  `environment/skills` is left out, as it is left out of a build context.
+  `environment/skills` is left out, as it is left out of a build context. An `environment/` that cannot
+  be listed errors the cell (`metrics.error` is `ValueError: cannot list <dir>: <reason>`) before the
+  image is pulled or built and before any container starts, so no `docker pull`, `build` or `run` is issued.
+  Only the top level is listed there: a nested directory that cannot be read is not found by that check.
 - `metrics.image` says which image ran: `{"source": "docker_image", "ref",
   "pulled", "id", "repo_digests"}` for a prebuilt one (the id and digests of what
   ran, since a tag moves), `{"source": "build", "ref"}` for a built one.
@@ -743,6 +746,14 @@ declared hosts this run did not grant; pass them with `--network solve=...`
 so every arm gets them. A value that does not parse is recorded as it is, with
 `error` and `missing: null`, and the arm still runs.
 
+When Docker reports that all predefined address pools have been fully subnetted during
+isolated network creation, `tasks run` stops scheduling cells and exits 1 after saving
+the artifact. Completed rows retain their original grades. The setup failure records
+`metrics.setup_error_code = "docker_address_pool_exhausted"`, `solver_started = false`
+and a null reward. Remaining task, harness and repeat identities appear in the top-level
+`unattempted` array and have no result or price. Inspect the daemon's
+`default-address-pools` and other jobs' concurrent isolated networks before retrying.
+
 ## BenchFlow Cells
 
 Skills are not bind-mounted: BenchFlow copies the `--skills-dir` root into the
@@ -790,7 +801,9 @@ claude-agent-acp forwards those when the provider failed, with no model reply.
 Verdicts:
 
 - the verifier's reward, partial credit included (a 0.667 is kept as the
-  reward; `passed` needs `reward >= 1`);
+  reward; `passed` needs `reward >= 1`). The reward is a finite number from 0
+  to 1: another value (`NaN`, an infinity, a 7.5, a negative number) is no
+  reward, and the cell is an error that says which value it read;
 - an agent timeout after an attempt: 0, as for `docker-*`, whatever the
   verifier BenchFlow still runs after the timeout then does. A reward other
   than 0 it reads is kept as `metrics.reward_after_timeout`, not scored; a
@@ -1191,8 +1204,9 @@ python cli.py tasks run --tasks <task-name> \
   or `reward.json` is errored and a non-zero exit scores 0.0. A terminal-bench
   v1 verifier keeps its pytest summary as the verdict. As in Harbor 0.24.0, a
   `reward.json` is read when there is one, else `reward.txt`; it is a JSON
-  object of numbers, and the reward is its `reward` key, or its only key (the
-  other keys stay in the cell's copy of the file). A `docker-*` `reward.txt`
+  object of finite numbers and optional boolean flags. The score is its numeric
+  `reward` key or its only key. Additional numeric scores are copied into
+  `metrics.verifier_scores`. Boolean flags remain in the raw file. A `docker-*` `reward.txt`
   with no number between 0 and 1 in it (`PASS`, empty, `75`), a `reward.json`
   that is not such an object or whose reward is not between 0 and 1, or a
   `docker cp` of either that fails or times out, errors the cell. Either file
@@ -1213,10 +1227,23 @@ python cli.py tasks run --tasks <task-name> \
   `isolation_probe`. Harbor-backed rows carry `prompt_tokens`,
   `completion_tokens`, `cache_read_tokens`, `total_tokens` and `cost_usd` when
   Harbor's trial file records them, plus `n_trials` and `result_json`.
+- `results[].metrics.cost_coverage` describes the target solver's reported USD price.
+  For Docker Claude the source is `claude_result.total_cost_usd`, scope `session`.
+  A terminal session quote covers all turns and included helper models, even at
+  a price of zero. A missing or invalid quote yields status `unknown` and a null
+  price. An absent block means this writer or harness supplied no coverage information.
+  A multi-step Harbor trial with per-step usage records uses scope `steps` and
+  reports `priced_steps`, `total_steps` and `known_subtotal_usd`. Only steps with an
+  agent result count toward these totals. Missing prices for those steps can leave
+  a known subtotal and status `partial`. Only `complete` confirms
+  coverage of the indicated scope. The scope excludes infrastructure and optimizer costs.
 - `summary.per_harness`: pass rate with a `pass_rate_ci{}` interval, elapsed
   time, operation totals, `skill_invocation_rate` / `skill_invocation_n`, a
   rolled-up `cost{}` block (`total_cost_usd` is `null` when no call was priced;
-  `cost_per_pass_usd`), and a `per_task{}` pass breakdown.
+  `cost_per_pass_usd`), and a `per_task{}` pass breakdown. When any cell provides explicit
+  price coverage, `cost.receipt_coverage` is complete only if all rows have complete receipts,
+  including errored attempts. A mix of priced and missing receipts is partial.
+  Read `cost.known_subtotal_usd` for the sum including priced steps from incomplete trials.
 - `summary.comparisons`: `pass_rate_delta`, `normalized_gain`,
   `normalized_change`, `passed_delta`, `cost_delta_usd`, and a `mcnemar{}`
   significance block against `--baseline-harness` (below).
@@ -1330,7 +1357,7 @@ numbers, so do not read the two side by side without the caveats below:
 
 | Field | Meaning |
 |---|---|
-| `per_harness.<h>.pass_rate_ci` | Wilson 95% interval on `pass_rate`, over the same scored (non-errored) cells; same independence caveat as McNemar under `--reps`. SkillsBench does not use Wilson: its paper uses a Wald interval (v4, App. G; a percentile bootstrap in v1) and its leaderboard a task-level `1.96·stdev(per-task means)/√87`, which is wider under repeats |
+| `per_harness.<h>.pass_rate_ci` | Wilson 95% interval on `pass_rate`, over the same scored (non-errored) cells (0 to 1 when no cell scored); same independence caveat as McNemar under `--reps`. SkillsBench does not use Wilson: its paper uses a Wald interval (v4, App. G; a percentile bootstrap in v1) and its leaderboard a task-level `1.96·stdev(per-task means)/√87`, which is wider under repeats |
 | `per_harness.<h>.skill_invocation_rate` | share of the rows reporting `metrics.n_skill_invocations` (errored rows excluded) where it is > 0; `null` when no row reports it. Only harnesses that write `metrics.n_skill_invocations` contribute; the key counts invocations of the treatment skill. A row marked `metrics.solver_error` is errored too and is left out |
 | `per_harness.<h>.skill_invocation_n` | the rows behind `skill_invocation_rate` |
 | `per_harness.<h>.cost.cost_per_pass_usd` | total cost / passes, only when every row, errored rows included, carries `metrics.cost_usd`. A runner-errored row (no `cost_usd`) or an agent timeout whose result was never parsed therefore nulls it for the arm |
@@ -1549,6 +1576,11 @@ repeat and a Wilson 95% interval for the checker pass rate. Exit 0 means all
 controls and sessions passed, 1 that at least one failed, 2 that input was
 invalid, and 3 that evidence was inconclusive without a failure.
 
+On Linux, a failed Codex tool operation and a failed checker trigger a
+separate namespace probe. A confirmed namespace failure makes the session
+inconclusive and keeps its metering and transcript. Re-test the classification
+with `pytest tests/test_agent_environment.py`.
+
 With `--json`, `cost.spent_usd` sums known session costs and `cost.priced`
 is false when any counted session lacks a price, or null when no calls were
 counted. `cost.calls` sums reported agent turns. When the turn count is
@@ -1593,3 +1625,40 @@ under `data.sessions` in JSON output.
 After changing the runner, run `pytest tests/test_agent_run.py` and repeat the
 archived replay for each profile. Check the historical score and the measured
 rubric coverage separately.
+
+### Measure a shipping helper
+
+Use `--arms base,assets` to run matched repeats with the baseline and with
+each shipping helper. Supply `--helper NAME=DIR` once per helper. Keep the
+helper out of the baseline task's `workspace/`.
+
+```bash
+dokimi agent run --tasks ./evals --agent claude-code=sonnet --agent codex=gpt \
+  --arms base,assets --helper docs=./helper-test --out-dir results/helpers --json
+```
+
+In host mode, a helper can overlay `workspace/` with the skill, `AGENTS.md`,
+or docs index in the location each agent discovers. For MCP, provide
+`claude-mcp.json` with a `mcpServers` object and `codex-mcp.toml` with a
+`mcp_servers` table. If the helper provides an MCP file, its sessions are
+inconclusive for any agent without its own MCP file, even when there is a workspace
+overlay. The run snapshots the overlay and MCP configuration before the sessions.
+For credentials, export a variable and reference it by
+name, for example with Codex `bearer_token_env_var = "DOCS_TOKEN"` or Claude
+`${DOCS_TOKEN}` in an authorization header. Missing or empty required variables
+are input errors before any session starts. A Claude reference with a default
+such as `${DOCS_TOKEN:-anonymous}` can use that default. Use a separate variable
+name for a helper credential that differs from the model-route credential.
+Conflicting values are input errors before any session starts. The treated agent
+receives the referenced variables. Baseline agents and checkers keep their own
+environments.
+
+`data.helpers` reports the Usage difference for each helper, agent and model.
+Each difference uses the same scored repeats on both sides. Evidence below
+70% matched rubric coverage is inconclusive. Every shipping helper needs
+a nonnegative difference on every measured agent. The helper gate uses the
+observed mean with zero tolerance. It exits 1 when no helper is declared or
+any measured difference is negative, even when the difference is small.
+The Wilson intervals describe session pass rates.
+`pytest tests/test_helper_effects.py` exercises overlay isolation and the
+helper gate.

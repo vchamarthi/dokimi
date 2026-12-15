@@ -38,7 +38,22 @@
         "manifest": {"type": "string"}
       }
     },
-    "files": {"type": "array", "items": {"type": "string"}, "description": "Guidance files scanned: guidance.globs plus also_scan."},
+    "files": {"type": "array", "items": {"type": "string"}, "description": "Every file the guidance globs (guidance.globs) and also_scan match: the guidance files and the also_scan docs, including a match the scan could not read (a warning `guidance file not scanned` names it)."},
+    "also_scan_files": {"type": "array", "items": {"type": "string"}, "description": "The files of `files` that come only from also_scan: no guidance glob matches them. The guidance files are the rest of `files`. Absent from files saved before it; read it as an empty list."},
+    "vendor_rules": {
+      "type": "object", "required": ["compatible_vendors", "files"],
+      "properties": {
+        "targets": {"type": "array", "items": {"type": "string"}},
+        "compatible_vendors": {"type": "array", "items": {"type": "string"}},
+        "files": {"type": "array", "items": {
+          "type": "object", "required": ["vendor", "path", "rule", "source", "suggestions"],
+          "properties": {
+            "vendor": {"type": "string"}, "path": {"type": "string"}, "rule": {"type": "string"},
+            "source": {"type": "string"}, "guidance": {"type": "boolean"}, "suggestions": {"type": "array", "items": {"type": "string"}}
+          }
+        }}
+      }
+    },
     "adapters": {
       "type": "array",
       "items": {"enum": ["bazel", "make", "cmake", "pytest", "pre-commit"]}
@@ -72,7 +87,7 @@
       ]
     },
     "typecheck": {"oneOf": [{"type": "null"}, {"type": "object", "description": "The Python-fence check (§8.2): tool and its version, the interpreter (null: unknown), fence counts."}], "description": "null when the check was not requested."},
-    "warnings": {"type": "array", "items": {"type": "string"}, "description": "Guidance the manifest names but the tree lacks: a glob with no match, a missing also_scan file, no guidance at all."},
+    "warnings": {"type": "array", "items": {"type": "string"}, "description": "Guidance the manifest names but the tree lacks: a glob with no match, a missing also_scan file, no guidance at all. Also `instruction file not scanned: <path> (<harnesses>)` for a tracked instruction file (one `repo inspect` lists, local-private ones excepted) that no guidance glob or also_scan entry matches; that warning changes no count and is no reason for `incomplete`."},
     "incomplete": {"type": "boolean", "description": "True when an also_scan file is missing, a guidance file or Bazel build input cannot be read, or no guidance file was scanned; `repo scan --fail-on fail` then exits 1."},
     "incomplete_reasons": {"type": "array", "items": {"type": "string"}, "description": "The warnings that make the scan incomplete, as they appear in `warnings` and in its order; empty when the scan is complete. Absent from reports written before it was added."},
     "referenced_unscanned": {
@@ -87,7 +102,7 @@
         }
       }
     },
-    "scan_config": {"type": ["object", "null"], "description": "The repository's scan.toml (.github/dokimi/scan.toml, else .dokimi/scan.toml) as applied (#851): the file read as `source`, identifier policy, each ignore with its hit count, the line of its [[ignore]] header (line, null when unknown), redundant (true when gitignored = \"ignore\" settles every claim it matched), gitignore (the first such rule), `errors`, and `warnings` (both files exist; absent from older reports)."},
+    "scan_config": {"type": ["object", "null"], "description": "The repository's scan.toml (.github/dokimi/scan.toml, else .dokimi/scan.toml) as applied (#851): the file read as `source`, identifier policy, each ignore with its hit count, the line of its [[ignore]] header (line, null when unknown), redundant (true when gitignored, generated or dependencies = \"ignore\" settles every claim it matched), gitignore (the first such .gitignore rule), settled_by ({setting, rule} of the setting that settles the first claim it matched, null when it is needed or matched none; absent from older reports), `gitignored_open`, `generated_open` and `dependencies_open` (the unresolved claims that setting would settle while it is off, 0 when it is on; absent from older reports), `errors`, and `warnings` (both files exist; absent from older reports)."},
     "baseline": {"type": ["object", "null"], "description": "With --baseline: fail claims the baseline report also fails (known), the rest (new), and baseline failures gone (fixed)."},
     "claims": {
       "type": "array",
@@ -102,7 +117,8 @@
           "kind": {"description": "Claim kind, such as link, path, identifier, bazel_label or make_target."},
           "claim": {"description": "The text the guidance claims; a repository claim keeps whatever its static output wrote."},
           "why": {},
-          "ctx": {}
+          "ctx": {},
+          "generated": {"type": "string", "description": "The build rule that declares the missing path as an output, as `meson.build:3 (`custom_target` `gen`)`; present only on a claim such a rule made `unresolved` (#1708)."}
         }
       }
     }

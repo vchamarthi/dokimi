@@ -16,11 +16,10 @@ import threading
 import pytest
 import yaml
 
-from dokimi.cli import build_parser
 from dokimi.repos import runner as repo_runner
 from dokimi.repos.compare import compare
 from dokimi.repos.report import CellFileError, refuse_mixed_executions, summarize
-from repo_eval_fixture import FakeRunner, fake_harness, make_repo
+from repo_eval_fixture import FakeRunner, cli_parser, fake_harness, make_repo
 
 
 @pytest.fixture
@@ -38,7 +37,7 @@ def _run(s, *extra, models=("m-1",)):
             str(s["profile"]), "--bin", str(s["exe"]), *[a for m in models for a in ("--model", m)],
             "--name", "b1", "--out", str(s["out"]), "--cache-root", str(s["out"] / "caches"),
             "--agent-network", "host", "--arm", "guidance:raw", *extra]
-    args = build_parser().parse_args(argv)
+    args = cli_parser().parse_args(argv)
     args.func(args)
 
 
@@ -198,14 +197,14 @@ def test_a_force_run_stopped_part_way_does_not_pool_two_executions(setup, monkey
     raw = yaml.safe_load(setup["profile"].read_text())
     raw["delegation"] = {"none": {"all": [*raw["tools"]["all"], "--no-agents"]}}
     setup["profile"].write_text(yaml.safe_dump(raw))
-    real = repo_runner.run_cell
+    real = repo_runner._drop_if_halted
 
-    def run_cell(ctx, task, arm, rep, *args, **kwargs):
-        if rep == 2:
+    def drop_if_halted(name):  # Ctrl-C before r2 starts: a cell its rerun reached would leave the old one aside
+        if name.endswith("__r2"):
             raise KeyboardInterrupt
-        return real(ctx, task, arm, rep, *args, **kwargs)
+        return real(name)
 
-    monkeypatch.setattr(repo_runner, "run_cell", run_cell)
+    monkeypatch.setattr(repo_runner, "_drop_if_halted", drop_if_halted)
     with pytest.raises(KeyboardInterrupt):
         _run(setup, "--task", "fix_add", "--reps", "2", "--delegation", "none", "--force")
     batch = setup["out"] / "b1"
@@ -216,7 +215,7 @@ def test_a_force_run_stopped_part_way_does_not_pool_two_executions(setup, monkey
         summarize(batch)
     assert all(i in str(exc.value) for i in ids)
 
-    monkeypatch.setattr(repo_runner, "run_cell", real)  # finishing the forced run makes the batch one execution
+    monkeypatch.setattr(repo_runner, "_drop_if_halted", real)  # finishing the forced run makes the batch one execution
     _run(setup, "--task", "fix_add", "--reps", "2", "--delegation", "none", "--force")
     assert summarize(batch)["rows"][0]["n"] == 2
 
@@ -274,31 +273,20 @@ def test_summarize_refuses_two_batch_names_pooled_in_one_row(tmp_path, monkeypat
         summarize(tmp_path)
 
 
-def test_compare_refuses_only_a_compared_row_of_two_executions(setup):
-    _run(setup, "--task", "fix_add", "--arm", "guidance:none,guidance:bridge", "--reps", "2")
-    b1 = setup["out"] / "b1"
-    target = b1 / "fix_add__guidance-bridge__m-1__r1/result.json"
-    rec = json.loads(target.read_text())
-    rec["execution"]["id"] = "old"  # what a --force run stopped part way leaves beside the new cells
-    target.write_text(json.dumps(rec))
-    with pytest.raises(CellFileError, match="arm guidance:bridge, model m-1 ran with executions"):
-        compare([b1], "guidance:none", ["guidance:bridge"])
-    assert compare([b1], "guidance:none", ["guidance:raw"])["comparisons"]  # the mixed arm is not compared
-
-
 def test_compare_with_a_model_refuses_only_a_mixed_row_of_that_model(setup):
     # m-2 alone has the mixed arm: --model m-1 compares rows that are not mixed, so it must not be refused
     _run(setup, "--task", "fix_add", "--arm", "guidance:none,guidance:bridge", "--reps", "2", models=("m-1", "m-2"))
     b1 = setup["out"] / "b1"
     target = b1 / "fix_add__guidance-bridge__m-2__r1/result.json"
     rec = json.loads(target.read_text())
-    rec["execution"]["id"] = "old"
+    rec["execution"]["id"] = "old"  # what a --force run stopped part way leaves beside the new cells
     target.write_text(json.dumps(rec))
     assert compare([b1], "guidance:none", ["guidance:bridge"], models=["m-1"])["comparisons"]
     with pytest.raises(CellFileError, match="arm guidance:bridge, model m-2 ran with executions"):
         compare([b1], "guidance:none", ["guidance:bridge"], models=["m-2"])
     with pytest.raises(CellFileError, match="arm guidance:bridge, model m-2 ran with executions"):
         compare([b1], "guidance:none", ["guidance:bridge"])
+    assert compare([b1], "guidance:none", ["guidance:raw"])["comparisons"]  # the mixed arm is not compared
 
 
 _CTRL_C_DRIVER = """

@@ -21,13 +21,14 @@ from ...text_spans import HEREDOC_WORD, dequote_word
 from ..project_markers import MAKEFILE_NAMES, PYTHON_MANIFESTS
 from ..shell_split import substitution_end
 from ..source import GitTree, RepoTree, SourceError
-from . import bare_names, branches, braces, own_repo, workflows
+from . import bare_names, branches, braces, generated, own_repo, workflows
 from .config_paths import config_fail
 from .claim import Claim
 from .dependencies import PYPROJECT, declared, found_in, note_of, recorded
+from .generated import GENERATES_IT
 from .gitignore import IGNORES_IT, GitIgnore, Rule, literal_dir, rule_of
 from .held import held_dirs
-from .identifier_claims import check_identifier, check_suffix_pair
+from .identifier_claims import call_head, check_identifier, check_suffix_pair
 from .markdown import PYTHON_LANGS, SHELL_LANGS, STARLARK_LANGS, Fence, split
 from .own_files import corpus_words, is_own_file, lexical
 from .rule_links import loaded_text, rule_link_targets
@@ -36,7 +37,7 @@ from .rule_links import loaded_text, rule_link_targets
 DOC_SUFFIXES = (".md", ".rst", ".txt", ".adoc")
 ROOT_FILES = frozenset({
     *MAKEFILE_NAMES, "CMakeLists.txt", "MODULE.bazel", "WORKSPACE", "WORKSPACE.bazel",
-    "BUILD", "BUILD.bazel", ".bazelrc", ".bazelversion", *PYTHON_MANIFESTS,
+    "BUILD", "BUILD.bazel", "meson.build", "meson.options", ".bazelrc", ".bazelversion", *PYTHON_MANIFESTS,
     "conftest.py", "pytest.ini", "tox.ini", "requirements.txt", ".pre-commit-config.yaml", ".clang-format",
     ".editorconfig", ".gitignore", "Dockerfile",
 })
@@ -250,16 +251,21 @@ class Scan:
         link = self.own_link(url)
         return link[0] if link else None
 
-    def add(self, file: str, line: int, kind: str, claim: str, status: str, why: str, ctx: str = "") -> None:
+    def add(self, file: str, line: int, kind: str, claim: str, status: str, why: str, ctx: str = "", reaches: str = "") -> None:
         mixed = braces.MIXED in why
         dep = None if mixed else recorded(self.cached("dependencied", dict), status, why)  # the dependency `_unplaced` found for this reason
         if dep:
             why = f"{why}; {note_of(dep)}"
-        self.claims.append(Claim(file, line, kind, claim, status, why, ctx.strip(), "" if mixed else rule_of(self.cached("gitignored", dict), why), dep))
+        ignored, built = ("" if mixed else rule_of(self.cached(k, dict), why, m) for k, m in (("gitignored", IGNORES_IT), ("generated", GENERATES_IT)))
+        self.claims.append(Claim(file, line, kind, claim, status, why, ctx.strip(), ignored, built, dep, reaches))
 
-    def _explanation(self, status: str, why: str) -> str:
-        """``dependency`` or ``gitignore`` for an ``unresolved`` reason one of them explains, else ``""``."""
-        return "dependency" if recorded(self.cached("dependencied", dict), status, why) else "gitignore" if status == "unresolved" and rule_of(self.cached("gitignored", dict), why) else ""
+    def _explanation(self, status: str, why: str) -> frozenset[str]:
+        """What explains an ``unresolved`` reason: ``dependency``, or ``gitignore`` and ``generated`` (each that applies); empty when nothing does."""
+        if recorded(self.cached("dependencied", dict), status, why):
+            return frozenset({"dependency"})
+        if status != "unresolved":
+            return frozenset()
+        return frozenset(k for k, seen, m in (("gitignore", "gitignored", IGNORES_IT), ("generated", "generated", GENERATES_IT)) if rule_of(self.cached(seen, dict), why, m))
 
     # ---------- generic checks ----------
     def resolve_path(self, file: str, raw: str, *, prose: bool = False, alt: bool = False,
@@ -317,7 +323,7 @@ class Scan:
             if parent and (real := self._dir_of(parent)):  # a `.gitignore` may name it below the link's target
                 below = posixpath.normpath(posixpath.join(real, posixpath.basename(c)))
                 why = tried if parent_relative else f"{parent}/ exists but {c} does not" + self._unread_note(p, cands)
-                return self._missing([c, below], is_dir, why, "unresolved" if parent_relative else "fail")
+                return self._missing([c, below], is_dir, why, "unresolved" if parent_relative else "fail", built=[*paths, below])
         hits = [] if parent_relative else [x for x in self._named(posixpath.basename(target), is_dir)
                                           if x.endswith("/" + target)]
         if hits:
@@ -326,7 +332,7 @@ class Scan:
 
     def _unplaced(self, target: str, paths: list[str], is_dir: bool, why: str) -> tuple[str, str]:
         """``unresolved`` for a path the tree lacks; :meth:`add` names the declared dependency its first part is, if no ``.gitignore`` rule does."""
-        status, reason = self._missing(paths, is_dir, why, "unresolved")
+        status, reason = self._missing(paths, is_dir, why, "unresolved", bare=target if "/" not in target else "")
         if reason == why and (dep := found_in(self.cached("declared", lambda: declared(self.text(PYPROJECT))), target, paths, self.exists)):
             self.cached("dependencied", dict)[why] = dep
         return status, reason
@@ -472,17 +478,18 @@ class Scan:
         return [p for p in dict.fromkeys(paths) if rx.match(p)]
 
     def _missing(self, paths: list[str], is_dir: bool, why: str, status: str = "fail",
-                 prefix_ok: dict[str, bool] | None = None) -> tuple[str, str]:
-        """``status`` for a path the tree lacks, unless a ``.gitignore`` ignores it: a build output.
+                 prefix_ok: dict[str, bool] | None = None, bare: str = "", built: list[str] | None = None) -> tuple[str, str]:
+        """``status`` for a path the tree lacks, unless a ``.gitignore`` ignores it or a build file declares it (``bare``: a name alone).
 
-        ``paths`` are the files a glob names, or the path at each base it is tried from; any of them
-        being ignored is enough. An unanchored rule counts only above a directory the tree has (see :meth:`_explains`).
+        ``paths`` are the files a glob names, or the path at each base it is tried from; any being ignored is enough.
+        An unanchored rule counts only above a directory the tree has (see :meth:`_explains`). A build file is asked
+        about ``built`` when given, else ``paths``.
         """
-        if (rule := next(filter(None, (self._ignored_by(p, is_dir, prefix_ok is not None and prefix_ok[p]) for p in paths)), None)) is None:
-            return status, why
-        text = f"{rule.source}:{rule.line} (`{rule.pattern}`)"
-        self.cached("gitignored", dict)[reason := f"{why}; {text}{IGNORES_IT}"] = text
-        return "unresolved", reason
+        from .adapters import _build_names  # adapters imports core: a lazy import, as the others here
+
+        rule = next(filter(None, (self._ignored_by(p, is_dir, prefix_ok is not None and prefix_ok[p]) for p in paths)), None)
+        return generated.settle(self, _build_names, paths if built is None else built, bare, why, status,
+                                f"{rule.source}:{rule.line} (`{rule.pattern}`)" if rule else "", is_dir)
 
     def _ignored_by(self, path: str, is_dir: bool, prefix_ok: bool) -> Rule | None:
         """The rule that ignores ``path`` and explains its miss (:meth:`.GitIgnore.explained_by`, :meth:`_explains`)."""
@@ -548,7 +555,7 @@ class Scan:
             else:
                 more = f"; none of the {splits} splits of ref and path is in the tree" if splits > 1 and not found else ""
                 why = f"resolves to {path}" if found else f"{path} does not exist"
-                self.add(file, line, "link", target, "ok" if found else "fail", why + more, ctx)
+                self.add(file, line, "link", target, "ok" if found else "fail", why + more, ctx, reaches=path)
 
     def check_span(self, file: str, line: int, span: str, ctx: str, under: str | None = None) -> None:
         from . import adapters
@@ -557,7 +564,7 @@ class Scan:
             self.check_command(file, line, span, ctx)
             self._cd, self._cd_stack = None, []
             return
-        if "//" in span and adapters.label_claims(self, file, line, span):
+        if "//" in span and adapters.label_claims(self, file, line, span) and call_head(span) == span:
             return
         if check_suffix_pair(self, self._is_dir, ancestors(file) if self._cd is None else self._cd, file, line, span, ctx):
             return
@@ -651,21 +658,21 @@ class Scan:
         for n, target, ctx in pieces.links:
             self.check_link(file, n, target, ctx)
         under = bare_names.list_dirs(self, pieces, ancestors(file))
-        for n, span, ctx in pieces.spans:
-            self.check_span(file, n, span, ctx, under.get(n))
+        for i, (n, span, ctx) in enumerate(pieces.spans):
+            self.check_span(file, n, span, ctx, under.get(i))
         for fence in pieces.fences:
             self.check_fence(file, fence)
         versions.check(self, file, pieces)
 
 
 def ancestors(file: str) -> list[str]:
-    """The root, then the directory of ``file`` and each directory above it: where a relative path in it is tried."""
-    bases = [""]
+    """The directory of ``file``, each directory above it, then the root (nearest first): where a relative path in it is tried."""
+    bases = []
     d = posixpath.dirname(file)
     while d:
         bases.append(d)
         d = posixpath.dirname(d)
-    return bases
+    return [*bases, ""]
 
 
 def _heredoc_tag(text: str) -> tuple[str, bool]:

@@ -1,0 +1,190 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
+schema: vendor_rules.v1
+vendor: codex
+cadence_days: 1
+change_dates: 20
+sources:
+  codex:
+    url: https://developers.openai.com/codex/guides/agents-md.md
+    format: text
+    selector: Codex\ includes\ at\ most|Codex\ reads\ `AGENTS\.ov|project_doc_max_bytes|^#{1,3} .*?(?:skill|rule|instruction|manifest|format|discovery|frontmatter|guideline|memory|precedence)
+    sha256: febbadc4f77ccea4868cf859c90f7f57748db301ad72ecca3e2d485c42280baa
+    passages:
+    - '# Custom instructions with AGENTS.md'
+    - 1. **Global scope:** In your Codex home directory (defaults to `~/.codex`, unless you set `CODEX_HOME`), Codex
+      reads `AGENTS.override.md` if it exists. Otherwise, Codex reads `AGENTS.md`. Codex uses only the first non-empty
+      file at this level.
+    - 2. **Project scope:** Starting at the project root (typically the Git root), Codex walks down to your current
+      working directory. If Codex cannot find a project root, it only checks the current directory. In each directory
+      along the path, it checks for `AGENTS.override.md`, then `AGENTS.md`, then any fallback names in `project_doc_fallback_filenames`.
+      Codex includes at most one file per directory.
+    - Codex skips empty files and stops adding files once the combined size reaches the limit defined by `project_doc_max_bytes`
+      (32 KiB by default). For details on these knobs, see [Project instructions discovery](https://learn.chatgpt.com/docs/config-file/config-advanced#project-instructions-discovery).
+      Raise the limit or split instructions across nested directories when you hit the cap.
+    - '## Layer project instructions'
+    - '## Payments service rules'
+    - '## Add code review rules'
+    - '## Code Review Rules'
+    - project_doc_max_bytes = 65536
+    - '## Troubleshoot discovery issues'
+    - '- **Instructions truncated:** Raise `project_doc_max_bytes` or split large files across nested directories
+      to keep critical guidance intact.'
+  codskill:
+    url: https://developers.openai.com/codex/skills.md
+    format: text
+    selector: The\ `SKILL\.md`\ file\ mu|^#{1,3} .*?(?:skill|rule|instruction|manifest|format|discovery|frontmatter|guideline|memory|precedence)|^\|
+      `[\w.-]+` \|
+    sha256: 1159352fa0ac17ad9f02d643f772c43df89b8cfafbb6242d153f3fe374b172ac
+    passages:
+    - '# Build skills'
+    - A skill is a directory with a `SKILL.md` file plus optional scripts and references. The `SKILL.md` file must
+      include `name` and `description`.
+    - '## How ChatGPT and Codex use skills'
+    - '## Create a skill'
+    - '## Where Codex loads local skills'
+    - '| `REPO` | `$CWD/.agents/skills` <br /> Current working directory: where you launch Codex. | If you''re in
+      a repository or code environment, teams can check in skills relevant to a working folder. For example, skills
+      only relevant to a microservice or a module. |'
+    - '| `REPO` | `$CWD/../.agents/skills` <br /> A folder above CWD when you launch Codex inside a Git repository.
+      | If you''re in a repository with nested folders, organizations can check in skills relevant to a shared area
+      in a parent folder. |'
+    - '| `REPO` | `$REPO_ROOT/.agents/skills` <br /> The topmost root folder when you launch Codex inside a Git
+      repository. | If you''re in a repository with nested folders, organizations can check in skills relevant to
+      everyone using the repository. These serve as root skills available to any subfolder in the repository. |'
+    - '| `USER` | `$HOME/.agents/skills` <br /> Any skills checked into the user''s personal folder. | Use to curate
+      skills relevant to a user that apply to any repository the user may work in. |'
+    - '| `ADMIN` | `/etc/codex/skills` <br /> Any skills checked into the machine or container in a shared, system
+      location. | Use for SDK scripts, automation, and for checking in default admin skills available to each user
+      on the machine. |'
+    - '| `SYSTEM` | Bundled with Codex by OpenAI. | Includes `skill-creator` and `skill-installer`. Enabled by default.
+      |'
+    - '## Distribute skills with plugins'
+    - '## Install curated skills for local use'
+    - '## Enable or disable local Codex skills'
+  skill-catalog:
+    url: https://raw.githubusercontent.com/openai/skills/main/README.md
+    format: text
+    selector: (?i)deprecat|replace|plugins repository|^##
+    sha256: 41a497d59f042e7b3d65d598cfbc16d53542cd5779ca0feeac4269e71aace82c
+    passages:
+    - '> **This repository is deprecated.** For current Codex skill and plugin examples, use the [OpenAI Plugins
+      repository](https://github.com/openai/plugins). If you want to add your own skills to Codex, follow the [Build
+      plugins](https://developers.openai.com/codex/plugins/build) guide, which includes instructions for creating
+      a skill-only plugin.'
+    - '## Installing a skill'
+    - '## License'
+    sample: 12
+rules:
+- id: agents
+  pattern: (?:(?P<parent>.+)/)?AGENTS\.md
+  scope: root
+  activation: always
+  source: codex
+  quote: Codex includes at most one file per directory.
+  verified: '2026-12-02'
+  applies_to: Codex CLI 0.173.0 documentation snapshot
+  nested: true
+  budget: 32768
+  budget_rank: 1
+  extract:
+    field: budget
+    pattern: \((\d+) KiB by default\)
+    multiplier: 1024
+  reach:
+    root-agents:
+      why: Codex checks AGENTS.override.md then AGENTS.md in each directory from the git root to cwd.
+      files:
+        AGENTS.md:
+          cwd=.: loaded
+    nested-agents:
+      why: Codex walks from the git root down to cwd, one file per directory. A directory off that path is not read;
+        the docs do not describe a read-triggered load, so read= is unknown.
+      files:
+        AGENTS.md:
+          cwd=.: loaded
+          cwd=packages/app: loaded
+        packages/app/AGENTS.md:
+          cwd=.: not_loaded
+          cwd=packages/app: loaded
+    claude-and-agents:
+      why: Codex checks AGENTS.override.md, AGENTS.md and the project_doc_fallback_filenames list only, and CLAUDE.md
+        is not on that list by default.
+      files:
+        AGENTS.md:
+          cwd=.: loaded
+        CLAUDE.md:
+          cwd=.: not_loaded
+    claude-imports-agents:
+      why: Codex does not read CLAUDE.md by default, so the import is never followed.
+      files:
+        AGENTS.md:
+          cwd=.: loaded
+        CLAUDE.md:
+          cwd=.: not_loaded
+    subtree-claude-shadow:
+      why: Codex reads sub/AGENTS.md when cwd is sub, and never reads CLAUDE.md by default.
+      files:
+        sub/AGENTS.md:
+          cwd=.: not_loaded
+          cwd=sub: loaded
+        sub/CLAUDE.md:
+          cwd=.: not_loaded
+          cwd=sub: not_loaded
+    large-file:
+      why: project_doc_max_bytes (default 32 KiB) caps the combined size of the chain. The docs do not say whether
+        a file that crosses the cap is cut, so the state is unknown.
+      files: {}
+    symlinked-file:
+      why: Codex reads AGENTS.md itself, and the link's name is not one it checks.
+      files:
+        AGENTS.md:
+          cwd=.: loaded
+  budget_advice: Shorten the active chain or configure project_doc_max_bytes.
+- id: override
+  pattern: (?:.+/)?AGENTS\.override\.md
+  scope: root
+  activation: always
+  source: codex
+  quote: Codex reads `AGENTS.override.md` if it exists.
+  verified: '2026-12-02'
+  applies_to: Codex CLI 0.173.0 documentation snapshot
+  nested: true
+  directory: parent
+  budget: 32768
+  budget_rank: 0
+  extract:
+    field: budget
+    pattern: \((\d+) KiB by default\)
+    multiplier: 1024
+  reach:
+    override-file:
+      why: In each directory AGENTS.override.md is used in place of AGENTS.md, and at most one of the two is read.
+      files:
+        AGENTS.override.md:
+          cwd=.: loaded
+        AGENTS.md:
+          cwd=.: not_loaded
+  budget_advice: Shorten the active chain or configure project_doc_max_bytes.
+- id: skill
+  pattern: (?:.+/)?\.(?:agents|codex)/skills/(?:.+/)?SKILL\.md
+  scope: capability
+  activation: on-demand
+  source: codskill
+  quote: The `SKILL.md` file must include `name` and `description`.
+  verified: '2026-12-02'
+  applies_to: Codex CLI 0.173.0 documentation snapshot
+  directory: parent
+  fields:
+  - name
+  - description
+- id: skill-reference
+  pattern: (?:.+/)?\.(?:codex|agents)/skills/(?:.+/)?(?!(?:SKILL|CLAUDE\.local)\.md$)[^/]+\.md
+  scope: capability
+  activation: on-demand
+  source: codskill
+  quote: A skill is a directory with a `SKILL.md` file plus optional scripts and references.
+  verified: '2026-12-02'
+  applies_to: Codex CLI 0.173.0 documentation snapshot
+target_pattern: (?:.*/)?AGENTS\.override\.md

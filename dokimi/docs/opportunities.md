@@ -18,7 +18,11 @@ into one list of fixes a person or a coding agent can work through. No model cal
 python cli.py report opportunities results/novelty/acme.json static.json \
     catalog.json judge_validity.json docs/llms.txt --top-n 5
 python cli.py report opportunities ... --format json --out opportunities.json
+python cli.py report opportunities ... --json
 ```
+
+`--json` prints one `cli_output.v1` document: the `opportunities.v1` document under `data`, whatever
+`--format` writes to `--out`. An input error is exit 2 and names the help step.
 
 ## Inputs
 
@@ -26,7 +30,7 @@ Each path is detected by its content:
 
 | Input | Produced by | Becomes |
 |---|---|---|
-| novelty artifact | `skill novelty analyze` | degraded, still-missing and redundant atoms per model |
+| novelty artifact | `content novelty analyze` | degraded, still-missing and redundant atoms per model |
 | `repo_static.v1` | the repository’s `static` entry point | failing and unresolved claims, one item per file |
 | `catalog_eval.v1` | `catalog eval --out-dir` (`catalog.json`) | error and warning findings, one item per skill and code |
 | `judge_validity.v1` | judge validity | a judge that fails or cannot settle its gate |
@@ -56,6 +60,11 @@ A file that is none of these, or a `.json` file that does not parse, is an input
 The JSON output is an `opportunities.v1` artifact
 ([schema](https://github.com/intel/dokimi/blob/main/dokimi/dokimi/schemas/opportunities.v1.json)),
 so `runs list` and `runs show` see it.
+
+The bundled `dokimi-fix-opportunities` skill guides an agent through source
+verification, editing and re-checking. For novelty findings, the workflow can
+optionally call [SkillOpt to draft a skill edit](features/skills.md#propose-edits-from-failed-training-answers)
+when a judged training run for the seed is available.
 
 ## Limits
 

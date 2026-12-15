@@ -158,7 +158,7 @@ def test_a_cap_met_on_the_last_span_leaves_the_zero_uncleared_without_naming_an_
 def _novelty_cmd_args(*argv):
     from dokimi.cli import build_parser
 
-    return build_parser().parse_args(["skill", "novelty", *argv])
+    return build_parser().parse_args(["content", "novelty", *argv])
 
 
 @pytest.mark.parametrize("fmt", ["md", "html"])
@@ -196,7 +196,7 @@ def test_analyze_writes_a_lone_surrogate_in_its_markdown_as_a_question_mark(
     artifact = {**_minimal_artifact(), "provider": "openai",
                 "artifact": {"kind": "skill", "ref": ref, "ref_digest": None, "tokens": 10}}
     result = SimpleNamespace(artifact=artifact, attributions=[], partial=False,
-                             measure_result=SimpleNamespace(runs=[]))
+                             measure_result=SimpleNamespace(runs=[], failed_calls=[]))
     monkeypatch.setattr("dokimi.novelty.cost.clients", lambda args: (
         SimpleNamespace(model="extractor", provider="openai"), SimpleNamespace(model=model),
         SimpleNamespace(model="judge")))

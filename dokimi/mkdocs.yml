@@ -100,6 +100,10 @@ nav:
   - Home: README.md
   - Start here:
       - start/README.md
+      - installation.md
+      - system-requirements.md
+      - troubleshooting.md
+      - FAQ: faq.md
       - Skill authors and reviewers: start/skills.md
       - Repository maintainers: start/repositories.md
       - Evaluators and researchers: start/experiments.md
@@ -134,6 +138,7 @@ nav:
       - tool-preference.md
       - run-consistency.md
       - coding-harnesses.md
+      - ai-ready-scorecards.md
       - delivery.md
       - subscription-backends.md
       - answer-formats.md
@@ -161,6 +166,7 @@ nav:
       - rule-ledger.md
   - Extending Dokimi:
       - architecture.md
+      - formal-model.md
       - contributing-metric.md
       - contributing-terminal-bench-task.md
       - releasing.md

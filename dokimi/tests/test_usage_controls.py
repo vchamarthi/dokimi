@@ -4,6 +4,9 @@
 import json
 import os
 import stat
+import sys
+from functools import partial
+from pathlib import Path
 
 import pytest
 
@@ -17,6 +20,7 @@ from dokimi.commands.eval_coverage import _controlled
 from dokimi.eval_coverage import read_labels
 from dokimi.harnesses.models import HarnessResult
 from dokimi.harnesses.tasks import load_task
+from tests.fast_venv import without_pip
 
 
 @pytest.fixture
@@ -43,8 +47,35 @@ def task(tmp_path):
     return load_task(root)
 
 
+def in_process_runner(monkeypatch):
+    """A runner with no child process: a venv is a directory and the checker script runs in this interpreter."""
+    import contextlib
+    import io
+    import runpy
+    import sys
+
+    def runner(argv, *, cwd, **kwargs):
+        if list(argv[1:3]) == ["-m", "venv"]:
+            python = Path(argv[-1]) / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+            python.parent.mkdir(parents=True)
+            python.touch()
+            return process.Completed(tuple(argv), 0, b"")
+        out = io.StringIO()
+        with monkeypatch.context() as patch, contextlib.redirect_stdout(out):
+            patch.chdir(cwd)
+            patch.setattr(sys, "argv", [str(arg) for arg in argv[1:]])
+            try:
+                runpy.run_path(str(argv[1]), run_name="__main__")
+            except (ValueError, OSError, SystemExit):
+                return process.Completed(tuple(argv), 1, b"")
+        return process.Completed(tuple(argv), 0, out.getvalue().encode())
+
+    return runner
+
+
 def test_free_control_check_gates_coverage_and_expires_after_checker_change(task, tmp_path, monkeypatch, capsys):
-    record = check_controls([task], "host")
+    runner = in_process_runner(monkeypatch)
+    record = check_controls([task], "host", runner=runner)
     row = record["tasks"][0]
     assert (row["status"], row["good"], row["wrong"]) == ("PASS", "PASS", "FAIL")
     assert record["mostly_synthetic"] and record["source_mix"]["synthetic"] == 1
@@ -71,7 +102,7 @@ def test_free_control_check_gates_coverage_and_expires_after_checker_change(task
     approved, controls = _controlled(labels, task.path.parent, str(report))
     assert approved == [] and not controls["mostly_synthetic"] and controls["excluded"] == 1
     blocked = Run([task], [Agent("codex", "m")], Route("litellm", None, "LITELLM_KEY"),
-                  "host", 1, tmp_path / "blocked").execute()
+                  "host", 1, tmp_path / "blocked", runner=runner).execute()
     assert blocked["controls"]["tasks"][0]["wrong"] == "PASS"
     assert blocked["sessions"][0]["reason"] == "checker controls FAIL (good PASS, wrong PASS)"
 
@@ -133,6 +164,10 @@ def test_docker_controls_hold_the_verifier_constant(task, monkeypatch, wrong, ex
 
 def test_command_uses_control_artifact_and_blocks_without_model_calls(task, tmp_path, monkeypatch, capsys):
     from dokimi import cli
+    from dokimi.agent_run import controls, runner
+
+    monkeypatch.setattr(controls, "check_controls", partial(controls.check_controls, runner=without_pip))
+    monkeypatch.setattr(runner, "Run", partial(Run, runner=without_pip))
 
     evidence = tmp_path / "verified"
     monkeypatch.setattr("sys.argv", ["dokimi", "eval", "check", str(task.path), "--controls", "--mode", "host",
@@ -537,8 +572,18 @@ def test_host_controls_can_prepare_an_agent_install(task):
         "print(json.dumps(dict(correct=correct, integrity=True, no_hallucination=True, "
         "process=dict(friction=12, speed=10, efficiency=10, recovery=8, docs=10))))\n", encoding="utf-8",
     )
-    [row] = check_controls([task], "host")["tasks"]
+    venvs = []
+
+    def runner(argv, **kwargs):
+        if list(argv[1:3]) == ["-m", "venv"]:
+            venvs.append(list(argv))
+        return without_pip(argv, **kwargs)
+
+    [row] = check_controls([task], "host", runner=runner)["tasks"]
     assert (row["status"], row["good"], row["wrong"]) == ("PASS", "PASS", "FAIL")
+    # The agent and checker venvs of a control are those of a session: a plain `python -m venv`, which installs
+    # pip (#1596 I); the venvs here are made without it, as ensurepip is ~2 s of each.
+    assert [argv[:-1] for argv in venvs] == [[sys.executable, "-m", "venv"]] * 4
 
 
 def test_host_control_setup_uses_task_verifier_timeout(task):

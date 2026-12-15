@@ -23,11 +23,12 @@ assert _spec and _spec.loader
 scs = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(scs)
 
-# Paid leaves with no cap flag yet: the cost is not metered per invocation.
-# Delivery scan records usage after each paid call.
+# Delivery scan records each call. Skill proposal searches have a --max-evals threshold
+# and a --max-proposals limit. Holdout evaluation adds answer and judge calls.
 UNCAPPED = frozenset(
     """
 agent run
+recheck
 answers generate
 arms matrix-run
 arms run
@@ -35,22 +36,17 @@ benchmark batch
 benchmark run
 catalog trigger-probe
 delivery scan
-eval judge agreement
-eval judge validate
-eval judge wording
 eval questions generate
-eval questions refine
 eval redteam
-eval score checklist
-eval score pairwise
 eval score panel
-eval score pointwise
 eval score ragas
 eval score reference
 evaluate
 explore run
 repo reach
 repo skill-reach
+scan choice
+skill propose
 subjects run
 tasks run
 """.split("\n")
@@ -127,13 +123,14 @@ def test_every_cap_flag_is_taken_by_some_leaf_of_the_parser_tree():
     assert sorted(scs.CAP_FLAGS - taken) == []
 
 
-def test_a_dry_run_that_still_calls_the_model_is_not_listed_as_a_preview():
-    """Issue #940: `eval questions refine --dry-run` only skips the output file, so it is no spend preview."""
+def test_refine_dry_run_is_a_preview_that_makes_no_call():
+    """Issue #940 and #94 wave 17: `eval questions refine --dry-run` prices its gap fill and calls no model, so it is
+    a spend preview, and its `--max-usd` caps the run."""
     rows = {r["path"]: r for r in scs.paid_leaves()}
     assert rows["eval questions refine"] == {
         "path": "eval questions refine",
-        "capped": False,
-        "preview": False,
+        "capped": True,
+        "preview": True,
     }
 
 

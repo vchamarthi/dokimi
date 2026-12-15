@@ -150,6 +150,20 @@ def test_candidate_tests_match_dotted_and_from_imports(tmp_path: Path) -> None:
     assert mc.candidate_tests(["dokimi/dokimi/subjects/scorecard.py"], tmp_path)[0] == "tests/test_scorecard_x.py"
 
 
+def test_candidate_tests_reach_a_command_through_the_cli(tmp_path: Path) -> None:
+    """tests/test_repo_scan_gate_verdict.py drove ``repo scan`` through dokimi.cli alone and was never a candidate."""
+    (tmp_path / "test_from.py").write_text("from dokimi import cli\n", encoding="utf-8")
+    (tmp_path / "test_dotted.py").write_text("import dokimi.cli\n", encoding="utf-8")
+    (tmp_path / "test_direct.py").write_text("from dokimi.commands import repo\n", encoding="utf-8")
+    (tmp_path / "test_none.py").write_text("import dokimi.report.summary\n", encoding="utf-8")
+    assert mc.candidate_tests(["dokimi/dokimi/commands/repo.py"], tmp_path) == [
+        "tests/test_direct.py", "tests/test_dotted.py", "tests/test_from.py"]
+    assert mc.candidate_tests(["dokimi/dokimi/subjects/scorecard.py"], tmp_path) == []
+    (tmp_path / "test_repo_named.py").write_text("import dokimi.cli\nimport dokimi.commands.repo\n", encoding="utf-8")
+    assert mc.candidate_tests(["dokimi/dokimi/commands/repo.py"], tmp_path)[:2] == [
+        "tests/test_repo_named.py", "tests/test_direct.py"]
+
+
 def _git(cwd: Path, *args: str) -> str:
     return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True).stdout
 
@@ -185,13 +199,6 @@ def test_markdown_lists_survivors_and_uncovered() -> None:
     assert "`dokimi/dokimi/x.py`: 7" in text
 
 
-def _no_plugin_autoload(monkeypatch: pytest.MonkeyPatch, *plugins: str) -> None:
-    """Child pytest runs of a toy suite load only ``plugins``: autoloading every installed one costs ~0.3 s a start (#1596)."""
-    monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
-    if plugins:
-        monkeypatch.setenv("PYTEST_PLUGINS", ",".join(plugins))
-
-
 def _mutation_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, src: str, tests: str, cover: dict[int, list[str]], *flags: str,
     skipped: tuple[str, ...] = (), broken: tuple[str, ...] = (),
@@ -224,7 +231,7 @@ def _mutation_run(
     monkeypatch.delenv("PYTHONDONTWRITEBYTECODE", raising=False)
     # ci/test.py sets PYTHONSAFEPATH=1: pytest in the copy would then import the installed dokimi, not its zz.py.
     monkeypatch.delenv("PYTHONSAFEPATH", raising=False)
-    _no_plugin_autoload(monkeypatch)
+    monkeypatch.setattr(mc, "PLUGINS", ["--disable-plugin-autoload"])  # a toy suite needs none: ~0.08 s a start
 
     def covering(work: Path, files: list[str], paths: list[str], budget: float) -> tuple[dict, list[str], list[str]]:
         mc._pytest(work / "dokimi", files, budget)  # imports the unmutated zz.py first, as the coverage pass does
@@ -373,7 +380,6 @@ def test_changed_lines_counts_an_uncommitted_edit(tmp_path: Path, monkeypatch: p
 def test_covering_tests_maps_an_import_time_line_to_the_file_tests(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     pytest.importorskip("pytest_cov")
     monkeypatch.delenv("PYTHONSAFEPATH", raising=False)
-    _no_plugin_autoload(monkeypatch, "pytest_cov")
     pkg = tmp_path / "dokimi" / "dokimi"
     pkg.mkdir(parents=True)
     (pkg / "__init__.py").write_text("", encoding="utf-8")
@@ -585,7 +591,6 @@ def test_mutant_status_by_exit_code(rc: int, log: str, status: str) -> None:
 def test_the_coverage_pass_asks_for_passed_ids(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     pytest.importorskip("pytest_cov")
     monkeypatch.delenv("PYTHONSAFEPATH", raising=False)
-    _no_plugin_autoload(monkeypatch, "pytest_cov")
     pkg = tmp_path / "dokimi" / "dokimi"
     pkg.mkdir(parents=True)
     (pkg / "__init__.py").write_text("", encoding="utf-8")
@@ -597,6 +602,23 @@ def test_the_coverage_pass_asks_for_passed_ids(tmp_path: Path, monkeypatch: pyte
     by_file, failing, _ = mc.covering_tests(tmp_path, ["tests/test_zz.py"], ["dokimi/dokimi/zz.py"], 120)
     assert failing == ["tests/test_zz.py::test_bad"]
     assert by_file["dokimi/dokimi/zz.py"][1] == ["tests/test_zz.py::test_flag"]
+
+
+def test_a_child_pytest_loads_only_the_plugins_of_the_suite(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The repo's pytest options parse with the plugins named, randomly stays out when asked for, a test's pytest autoloads (#1596)."""
+    pyproject = (_SCRIPT.parents[1] / "pyproject.toml").read_text(encoding="utf-8")
+    (tmp_path / "pyproject.toml").write_text(re.findall(r"^\[tool\.pytest\.ini_options\]$.*?(?=^\[)", pyproject, re.M | re.S)[0])
+    (tmp_path / "test_x.py").write_text(
+        "import json, os\n\n\ndef test_a(pytestconfig):\n    names = sorted(getattr(p, '__name__', '') for p in "
+        "pytestconfig.pluginmanager.get_plugins())\n    print(json.dumps([names, 'PYTEST_DISABLE_PLUGIN_AUTOLOAD' in os.environ]))\n",
+        encoding="utf-8")
+    monkeypatch.setenv("PYTEST_PLUGINS", "pytest_randomly")
+    monkeypatch.delenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", raising=False)
+    rc, log = mc._pytest(tmp_path, ["-s", "test_x.py"], 60)
+    assert rc == 0, log
+    names, env_set = json.loads(next(line for line in log.splitlines() if line.startswith("[[")))
+    assert {"pytest_socket", "pytest_timeout", "_hypothesis_pytestplugin"} <= set(names) and not env_set
+    assert not [n for n in names if n.startswith(("pytest_randomly", "xdist", "pytest_mock", "anyio"))]
 
 
 def test_pytest_output_is_not_truncated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -687,15 +709,14 @@ def test_a_survivor_is_inconclusive_only_in_the_module_whose_test_file_did_not_r
     (pkg / "zz.py").write_text("def b(x):\n    return x == 2\n", encoding="utf-8")
     (pkg / "yy.py").write_text("def c(x):\n    return x == 5\n", encoding="utf-8")
     (tests_dir / "test_zz.py").write_text(
-        "from dokimi.zz import b\nfrom dokimi.yy import c\n\n\ndef test_both_are_called():\n    b(2)\n    c(5)\n",
-        encoding="utf-8")
+        "from dokimi.zz import b\nfrom dokimi.yy import c\n\n\ndef test_both_are_called():\n    b(2)\n    c(5)\n", encoding="utf-8")
     (tests_dir / "test_yy_late.py").write_text("from dokimi.yy import c\n\n\ndef test_late():\n    c(5)\n", encoding="utf-8")
     _git(tmp_path, "add", ".")
     _git(tmp_path, "commit", "-qm", "head")
     monkeypatch.setattr(mc, "REPO", tmp_path)
     monkeypatch.setattr(mc, "PROJECT", tmp_path / "dokimi")
     monkeypatch.delenv("PYTHONSAFEPATH", raising=False)
-    _no_plugin_autoload(monkeypatch)
+    monkeypatch.setattr(mc, "PLUGINS", ["--disable-plugin-autoload"])
     covered = {2: ["tests/test_zz.py::test_both_are_called"]}
 
     def covering(work: Path, files: list[str], paths: list[str], budget: float) -> tuple[dict, list[str], list[str]]:

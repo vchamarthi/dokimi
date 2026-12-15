@@ -27,9 +27,9 @@ from typing import Any
 
 from dokimi.artifacts import schema_errors
 from dokimi.eval.comparison_verdict import ComparisonVerdict, decide
-from dokimi.files import InputError, read_json_input
 from dokimi.eval.sign_flip import ALPHA, EPS, min_sign_flip_p
 from dokimi.eval.stats import adjust_pvalues
+from dokimi.files import InputError, read_json_input
 
 from .compare import PRIMARY, compare, load_batches, parse_selector, selector_matches
 from .compare_interval import format_interval, format_value
@@ -68,7 +68,7 @@ def load_ledger(path: Path) -> Ledger:
     try:
         raw = read_json_input(path)  # the shared reader: deep nesting is refused there too (RecursionError)
     except InputError as exc:
-        raise LedgerError(f"cannot read the ledger: {exc}") from exc
+        raise LedgerError(f"ledger: {exc}") from exc
     errors = schema_errors("repo_ledger.v1", raw)
     if errors:
         raise LedgerError(f"{path}: " + "; ".join(errors))
@@ -264,13 +264,23 @@ def _verdict(entry: dict[str, Any], alpha: float) -> tuple[str, str]:
         return INSUFFICIENT, (f"no significant difference from {entry['baseline']} (p {entry['p']:.4f}, alpha "
                               f"{alpha}); with {entry['changed']} changed case(s) no outcome reaches "
                               f"p < {alpha}: link more cases (not in the Holm family)")
+    return _holm_verdict(entry, alpha)
+
+
+def _holm_verdict(entry: dict[str, Any], alpha: float) -> tuple[str, str]:
+    """The verdict of a result in the Holm family, its reason saying what ``decide`` read (#687)."""
     p, mean = entry["p_holm"], entry["delta"]["mean"]
-    verdict = decide(mean, significant=p < alpha, eps=EPS)
+    significant = p < alpha
+    verdict = decide(mean, significant=significant, eps=EPS)
     if verdict is ComparisonVerdict.IMPROVED:
         return KEEP, f"beats {entry['baseline']} on its linked cases (p_holm {p:.4f} < {alpha})"
     if verdict is ComparisonVerdict.REGRESSED:
         return REVIEW, (f"{entry['baseline']} beats it on its linked cases (p_holm {p:.4f} < {alpha}): "
                         "a person decides whether to fix or cut the rule")
+    if significant:
+        why = f"within the tie width {EPS:g} of 0" if abs(mean) <= EPS else "not a number"
+        return INSUFFICIENT, (f"significant (p_holm {p:.4f} < {alpha}), but the mean delta {mean:g} is {why}: "
+                              "no direction to read")
     return INSUFFICIENT, f"no significant difference from {entry['baseline']} (p_holm {p:.4f}, alpha {alpha})"
 
 

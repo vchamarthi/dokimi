@@ -1,0 +1,31 @@
+{
+  "schema": "vendor_rules.v1",
+  "vendor": "amazon-q",
+  "cadence_days": 28,
+  "change_dates": 0,
+  "sources": {
+    "q": {
+      "url": "https://docs.aws.amazon.com/amazonq/latest/qdeveloper-ug/context-project-rules.md",
+      "format": "text",
+      "selector": "Project\\ rules\\ are\\ defi|^#{1,3} .*?(?:skill|rule|instruction|manifest|format|discovery|frontmatter|guideline|memory|precedence)",
+      "sha256": "0022f1201e6c05d7de221c63d92dd2c4440deb599b5599e84b6d1c67adf765f5",
+      "passages": [
+        "# Creating project rules for use with Amazon Q Developer chat",
+        "Project rules are defined in Markdown files in the project's `{{project-root}}/.amazonq/rules` folder."
+      ]
+    }
+  },
+  "rules": [
+    {
+      "id": "project",
+      "pattern": "\\.amazonq/rules/.+\\.md",
+      "scope": "root",
+      "activation": "always",
+      "source": "q",
+      "quote": "Project rules are defined in Markdown files",
+      "verified": "2026-12-02",
+      "applies_to": "Amazon Q Developer IDE guide (rolling edition) (unversioned source)"
+    }
+  ],
+  "target_pattern": "\\.amazonq/.*"
+}

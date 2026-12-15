@@ -130,6 +130,18 @@ def test_the_mutation_step_runs_locally_with_its_gate_unset() -> None:
     assert cl.Context("main", PYV, Path(".")).expand(step["env"]["MUTATION_GATE"]) == ""
 
 
+def test_the_fix_notice_step_runs_locally_with_an_empty_title() -> None:
+    """#1707: ci.yml's `Fix notice` step reads the PR title; locally it is empty, so the script falls back to the first commit's subject."""
+    step = next(s for s in dict(cl.load_workflows())["ci.yml"]["jobs"]["static"]["steps"]
+                if s.get("name") == "Fix notice")
+    ctx = cl.Context("main", PYV, Path("."))
+    assert ctx.expand(step["env"]["PR_TITLE"]) == ""
+    assert ctx.expand(step["env"]["BASE_REF"]) == "main"
+    assert ctx.expand(step["env"]["PR_HEAD_SHA"]) == "HEAD"
+    assert '--head "$PR_HEAD_SHA"' in step["run"]
+    assert ctx.condition(str(step["if"])) is True
+
+
 def test_failure_condition_is_false_locally() -> None:
     """A local run has no failed job: pip-audit.yml's `report` job (which opens an issue) is skipped."""
     ctx = cl.Context("main", PYV, Path("."))
@@ -636,6 +648,20 @@ def test_needs_tool_job_ids_match_real_jobs() -> None:
     """Every NEEDS_TOOL key names a real job, catching renames."""
     job_ids = {job_id for _, wf in cl.load_workflows() for job_id in wf["jobs"]}
     assert set(cl.NEEDS_TOOL) <= job_ids
+
+
+def test_formal_job_uses_a_locally_configured_jar(env, monkeypatch, capsys):
+    wf = "on: pull_request\njobs:\n  formal-models:\n    steps:\n      - run: python scripts/check_formal_models.py\n"
+    (cl.WORKFLOWS / "x.yml").write_text(wf)
+    monkeypatch.setattr(cl.shutil, "which", lambda tool: f"/usr/bin/{tool}")
+    monkeypatch.delenv("TLA2TOOLS_JAR", raising=False)
+    assert cl.run(ns(jobs="formal-models")) == 0
+    assert not env["calls"]
+    assert "skip (set TLA2TOOLS_JAR to run TLC locally)" in capsys.readouterr().out
+
+    monkeypatch.setenv("TLA2TOOLS_JAR", "/tools/tla2tools.jar")
+    assert cl.run(ns(jobs="formal-models")) == 0
+    assert env["calls"][0]["cmd"][-1] == "python scripts/check_formal_models.py"
 
 
 def _gitleaks_steps() -> tuple[list[dict[str, Any]], str]:

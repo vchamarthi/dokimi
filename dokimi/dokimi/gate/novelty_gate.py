@@ -20,7 +20,9 @@ from __future__ import annotations
 
 from typing import Any
 
+from dokimi.gate._numbers import below_floor
 from dokimi.gate.verdict import Check, Verdict
+from dokimi.measure import is_finite
 from dokimi.metrics.bundle_coverage import COVERAGE_BASES, Coverage
 
 # ── Thresholds (override per call) ────────────────────────────────────────────
@@ -100,7 +102,7 @@ def _conflict_reading(artifact: dict, cfg: dict[str, Any]) -> tuple[int, int, bo
     capped = sample is not None
     if has_coverage and coverage is None:
         reason: str | None = "the conflict_coverage record is malformed, so a count of 0 is not a cleared check"
-    elif coverage is not None and (compared / total if total else 1.0) < cfg["min_conflict_coverage"]:
+    elif coverage is not None and below_floor(compared / total if total else 1.0, cfg["min_conflict_coverage"]):
         reason = (
             f"the conflict check compared {compared} of {total} atom pairs (floor "
             f"{cfg['min_conflict_coverage']:.0%} of pairs), so a count of 0 is not a cleared check"
@@ -141,6 +143,38 @@ def uncleared_conflicts(artifact: dict, thresholds: dict[str, Any] | None = None
     if not categories or categories.get("harmful_conflicting", 0):
         return None
     return _conflict_reading(artifact, {**DEFAULTS, **(thresholds or {})})[3]
+
+
+def _probe_wording_check(probe_stats: dict, malformed: Any, ceiling: float) -> Check:
+    """``probe_wording_fidelity`` over a run that generated wordings: the worst of the aggregate and each kind's rate.
+
+    A rate that is not a finite number (NaN compares false with every ceiling, and ``max`` keeps its first
+    argument over a NaN) is a failed check with no value, naming the rate: it cannot be read as a pass.
+    """
+    rows = [(kind, row.get("malformed_rate", 0.0)) for kind, row in (probe_stats.get("by_kind") or {}).items()]
+    unreadable = [(kind, rate) for kind, rate in [("the aggregate", malformed), *rows] if not is_finite(rate)]
+    if unreadable:
+        kind, rate = unreadable[0]
+        where = kind if kind == "the aggregate" else f"kind {kind}"
+        return Check(
+            name="probe_wording_fidelity", passed=False, value=None, threshold=ceiling,
+            message=f"the malformed rate of {where} is {rate!r}, not a finite number: the check cannot be read",
+        )
+    worst = max(rows, key=lambda pair: pair[1], default=("", malformed))
+    # The aggregate counts too: a record whose per-kind rows are missing or
+    # inconsistent used to pass on `0.0` while the message quoted 90%.
+    judged = max(worst[1], malformed)
+    return Check(
+        name="probe_wording_fidelity",
+        passed=judged <= ceiling,
+        value=round(judged, 4), threshold=ceiling,
+        message=(
+            f"{malformed:.0%} of generated probe wordings were dropped as malformed "
+            f"(worst kind: {worst[0] or 'n/a'} at {worst[1]:.0%}); those atoms were probed by "
+            "fewer kinds than the run's budget implies. The check is mechanical, so this is "
+            "a floor on corruption, not a wording-quality score"
+        ),
+    )
 
 
 def evaluate_novelty(artifact: dict, thresholds: dict[str, Any] | None = None) -> Verdict:
@@ -258,7 +292,7 @@ def evaluate_novelty(artifact: dict, thresholds: dict[str, Any] | None = None) -
                 f"{unread_tokens} tokens unread)"
             ),
         ))
-    elif unread_n and frac_read < cfg["min_frac_read"]:
+    elif unread_n and below_floor(frac_read, cfg["min_frac_read"]):
         checks.append(Check(
             name="dead_tokens", passed=True, value=round(frac_dead, 4),
             threshold=cfg["max_frac_carrying_nothing"], severity="info", measured=False,
@@ -387,25 +421,7 @@ def evaluate_novelty(artifact: dict, thresholds: dict[str, Any] | None = None) -
             ),
         ))
     else:
-        worst = max(
-            ((kind, row.get("malformed_rate", 0.0))
-             for kind, row in (probe_stats.get("by_kind") or {}).items()),
-            key=lambda pair: pair[1], default=("", malformed),
-        )
-        # The aggregate counts too: a record whose per-kind rows are missing or
-        # inconsistent used to pass on `0.0` while the message quoted 90%.
-        judged = max(worst[1], malformed)
-        checks.append(Check(
-            name="probe_wording_fidelity",
-            passed=judged <= cfg["max_probe_malformed_rate"],
-            value=round(judged, 4), threshold=cfg["max_probe_malformed_rate"],
-            message=(
-                f"{malformed:.0%} of generated probe wordings were dropped as malformed "
-                f"(worst kind: {worst[0] or 'n/a'} at {worst[1]:.0%}); those atoms were probed by "
-                "fewer kinds than the run's budget implies. The check is mechanical, so this is "
-                "a floor on corruption, not a wording-quality score"
-            ),
-        ))
+        checks.append(_probe_wording_check(probe_stats, malformed, cfg["max_probe_malformed_rate"]))
 
     # ── 3d. Do an atom's probe kinds agree, or is the outcome a wording? ────
     agreement_block = ((artifact.get("items") or {}).get("kind_agreement") or {})
@@ -418,7 +434,7 @@ def evaluate_novelty(artifact: dict, thresholds: dict[str, Any] | None = None) -
         arm = row.get("arm") or key
         # A row too thin to judge must not hide a wide row that fails: rank wide rows first.
         def rank(r: dict[str, Any]) -> tuple[bool, float]:
-            return (r.get("n_atoms_multi_kind", 0) < cfg["min_atoms_for_kind_agreement"],
+            return (below_floor(r.get("n_atoms_multi_kind", 0), cfg["min_atoms_for_kind_agreement"]),
                     r["agreement"])
         if arm not in measured_arms or rank(row) < rank(measured_arms[arm]):
             measured_arms[arm] = row
@@ -435,12 +451,12 @@ def evaluate_novelty(artifact: dict, thresholds: dict[str, Any] | None = None) -
         worst_arm, worst = min(
             measured_arms.items(),
             key=lambda pair: (
-                pair[1].get("n_atoms_multi_kind", 0) < cfg["min_atoms_for_kind_agreement"],
+                below_floor(pair[1].get("n_atoms_multi_kind", 0), cfg["min_atoms_for_kind_agreement"]),
                 pair[1]["agreement"],
             ),
         )
         value = worst["agreement"]
-        thin = worst.get("n_atoms_multi_kind", 0) < cfg["min_atoms_for_kind_agreement"]
+        thin = below_floor(worst.get("n_atoms_multi_kind", 0), cfg["min_atoms_for_kind_agreement"])
         others = ", ".join(
             f"`{arm}` {row['agreement']:.2f}" for arm, row in sorted(measured_arms.items())
             if arm != worst_arm

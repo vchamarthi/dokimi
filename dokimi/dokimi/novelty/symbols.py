@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Known identifiers of a C library's API, from its headers and its exported symbols.
 
-``skill novelty ground --header`` and ``--shared-lib`` pin the names a C API declares, so an answer
+``content novelty ground --header`` and ``--shared-lib`` pin the names a C API declares, so an answer
 that names ``cblas_dgemmx`` (not in the library) is vetoed the way an invented ``--option`` is.
 Only names with a prefix from ``--prefix`` are read, so an ordinary word is never checked.
 """
@@ -166,7 +166,7 @@ def _sha256(path: Path) -> str:
 
 
 def _files(patterns: Sequence[str], flag: str) -> list[Path]:
-    """The files the ``--header`` or ``--library`` patterns name: globs expanded, sorted.
+    """The files the ``--header`` or ``--shared-lib`` patterns name: globs expanded, sorted.
 
     Raises:
         InputError: A pattern names no file, or has to list a directory that cannot be listed.
@@ -230,7 +230,7 @@ def symbols_check(prefixes: Sequence[str], headers: Sequence[str],
     known: set[str] = set()
     stems: set[str] = set()
     inputs: list[dict] = []
-    sources = [("header", _files(headers, "header")), ("library", _files(libraries, "library"))]
+    sources = [("header", _files(headers, "header")), ("library", _files(libraries, "shared-lib"))]
     for kind, paths in sources:
         for path in paths:
             if kind == "header":

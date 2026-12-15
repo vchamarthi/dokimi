@@ -52,6 +52,8 @@ from pathlib import PureWindowsPath
 from typing import Any
 
 from dokimi.context.trace import parse_trace
+from dokimi.digest import digest_text
+from dokimi.measure import is_finite
 
 from .cli_traces import _failed_read, codex_json, copilot_json, failed_search, shell_walked
 from .turn_events import claude_events, usage_remainder
@@ -66,7 +68,8 @@ _COMMAND_TOOLS = {_SHELL_TOOL, "PowerShell"}
 _READ_TOOLS = {"Read"}
 _EDIT_TOOLS = {"Edit", "MultiEdit", "Write", "NotebookEdit"}
 _AGENT_TOOLS = {"Agent", "Task"}
-_HOOK_DENIAL = re.compile(r"\s*PreToolUse:\w+ hook error")
+_MCP_TOOL_PREFIX = "mcp__"
+_HOOK_DENIAL = re.compile(r"\s*PreToolUse:[\w.-]+ hook error")
 
 
 def convert(fmt: str, raw: str, workdir: str | None = None, cwd: str = "") -> Transcript:
@@ -166,24 +169,21 @@ def _apply_result(out: Transcript, block: dict[str, Any], stream: _Stream) -> No
     denied = bool(block.get("is_error")) and bool(_HOOK_DENIAL.match(output or ""))
     if denied:
         _deny(stream, tool_id)
-    elif id(result_of) in stream.bash:
-        call = stream.bash[id(result_of)]
+    elif (call := stream.bash.get(id(result_of))) is not None:
         call.result = "error" if block.get("is_error") else "ok"
         call.silent = output == ""
-    if (result_of["kind"] == "read" or result_of.get("name") == "Skill") and not denied:
-        # A read that failed (the file does not exist) shows nothing of the file; a failed Skill call, no skill.
-        result_of["rc"] = 1 if block.get("is_error") else 0
-    if result_of.get("name") == _GREP_TOOL and (block.get("is_error") or (output or "").strip() in _NO_GREP_LINES):
-        result_of.pop("searched", None)  # a search that failed, or found no line to show (``offset`` past the last), showed none
-    if result_of["kind"] == "edit" and not denied:
-        # A failed edit (old_string not found) left the file as it was: rc 1, so it is no useful result.
-        result_of["rc"] = 1 if block.get("is_error") else 0
-    if result_of["kind"] == "command":
-        # Claude Code reports success or failure only, with stdout and stderr merged into one text.
-        if not denied:
-            result_of["rc"] = 1 if block.get("is_error") else 0
-        if output is not None:
-            result_of["output"], result_of["output_truncated"] = clip_output(output)
+    _record_result(result_of, output, bool(block.get("is_error")), denied)
+
+
+def _record_result(event: dict[str, Any], output: str | None, failed: bool, denied: bool) -> None:
+    kind, name = event["kind"], event.get("name", "")
+    if not denied and (kind in {"read", "edit", "command"} or name == "Skill" or name.startswith(_MCP_TOOL_PREFIX)):
+        event["rc"] = int(failed)
+    # mutation-ok[drop-clause]: Only Grep can have searched before Bash events are settled.
+    if name == _GREP_TOOL and (failed or (output or "").strip() in _NO_GREP_LINES):
+        event.pop("searched", None)
+    if kind == "command" and output is not None:
+        event["output"], event["output_truncated"] = clip_output(output)
 
 
 def _set_num_turns(out: Transcript, turns: Any) -> None:
@@ -192,11 +192,20 @@ def _set_num_turns(out: Transcript, turns: Any) -> None:
         out.errors.append(f"result num_turns {str(turns)[:50]!r} is not an integer; recorded as null")
 
 
+def _set_cost(out: Transcript, cost: Any) -> None:
+    """A cost that is not a finite number of 0 or more is unknown: the batch charges the cell its cap for it."""
+    out.cost_usd = cost if is_finite(cost) and cost >= 0 else None
+    if out.cost_usd is None and cost is not None:
+        out.errors.append(f"result total_cost_usd {str(cost)[:50]!r} is not a finite number of 0 or more; recorded as null")
+
+
 def _deny(stream: _Stream, tool_id: Any) -> None:
     """A refused call (a hook's result or a final ``permission_denials`` entry): it never ran."""
     event = stream.by_id[tool_id]
     event["denied"] = True
     event.pop("searched", None)  # a refused Grep call showed no line
+    if event.get("name", "").startswith(_MCP_TOOL_PREFIX):
+        event.pop("rc", None)
     if id(event) in stream.bash:
         stream.bash[id(event)].result = "denied"
 
@@ -383,7 +392,7 @@ def _apply_assistant(out: Transcript, rec: dict[str, Any], t: float | None, stre
 def _apply_final(out: Transcript, rec: dict[str, Any], stream: _Stream) -> None:
     out.final_record = rec
     out.answer = str(rec.get("result") or "").strip()
-    out.cost_usd = rec.get("total_cost_usd")
+    _set_cost(out, rec.get("total_cost_usd"))
     out.result_seen = True
     _set_num_turns(out, rec.get("num_turns"))
     out.is_error = bool(rec.get("is_error"))
@@ -427,6 +436,8 @@ def _tool_event(block: dict[str, Any], t: float | None, workdir: str | None, cwd
         event.update(kind="tool", name=name)
         if name == "Skill":  # Claude Code names the skill in `skill`; older versions in `command`
             event["skill"] = str(args.get("skill") or args.get("command") or "")
+        if name.startswith(_MCP_TOOL_PREFIX):
+            event["mcp_arguments_sha256"] = digest_text(json.dumps(args, sort_keys=True, separators=(",", ":")))
         if name == _GREP_TOOL and args.get("output_mode") == "content" and args.get("path"):
             # the default mode prints names only; a relative path starts at the directory the harness started in
             event["searched"] = [relative_path(_from_cwd(str(args["path"]), cwd), workdir)]

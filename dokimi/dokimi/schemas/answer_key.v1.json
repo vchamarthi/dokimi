@@ -18,22 +18,26 @@
     },
     "dokimi_commit": {"type": ["string", "null"], "pattern": "^[0-9a-f]{40}(?![\\s\\S])", "description": "The envelope: the commit of the dokimi that saved this file (the PEP 610 record of a VCS install, else the HEAD of a source checkout); null when none is known, as for an install from an index. Absent from files saved before the envelope."},
     "product": {"type": "string", "minLength": 1},
+    "owner_sources": {"description": "Product-owner HTTP(S) URL prefixes used to attribute cited sources."},
     "aliases": {"$ref": "#/$defs/texts"},
     "retired": {"$ref": "#/$defs/texts"},
     "competitors": {"$ref": "#/$defs/texts"},
     "questions": {
       "type": "array", "minItems": 10, "maxItems": 10,
       "items": {
-        "type": "object", "required": ["id", "phrasings", "answer"],
-        "properties": {
-          "id": {"type": "string", "minLength": 1},
-          "phrasings": {"$ref": "#/$defs/texts", "minItems": 3, "maxItems": 3},
-          "answer": {"type": "string", "minLength": 1},
-          "component": {"type": "string"},
-          "page": {"type": "string"}
-        }
+      "type": "object", "required": ["id", "phrasings", "answer"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "phrasings": {"$ref": "#/$defs/texts", "minItems": 3, "maxItems": 3},
+        "answer": {"type": "string", "minLength": 1},
+        "component": {"type": "string"},
+        "page": {"type": "string"},
+        "expected_terms": {"$ref": "#/$defs/texts"}
+      }
       }
     },
+    "migration": {"type": "object", "propertyNames": {"enum": ["CUDA", "ROCm", "Arm"]},
+                  "additionalProperties": {"type": "array", "items": {"$ref": "#/properties/questions/items"}}},
     "tasks": {"type": "array", "$ref": "#/$defs/texts", "minItems": 1}
   },
   "$defs": {

@@ -53,6 +53,7 @@ from dokimi.docker_cmd import Docker
 from dokimi.docker_cmd import STEP_TIMEOUT_S as DOCKER_STEP_TIMEOUT
 
 from . import egress_proxy
+from .models import DockerAddressPoolExhausted
 from .agent_sandbox import (
     PROBE_DIRECT,
     PROBE_URL,
@@ -98,7 +99,8 @@ AGENT_NO_PROXY = "localhost,127.0.0.1,::1"
 CONTAINER_FORBIDDEN = ["/solution", "/oracle", "/tests", "/verifier", "/logs/verifier"]
 
 # Host-path or host-shape variables that mean nothing inside the container.
-_HOST_ONLY = frozenset({"PATH", "SHELL", "USER", "LOGNAME", "TMPDIR", "SSL_CERT_DIR", *_FILE_VARS})
+_HOST_ONLY = frozenset({"PATH", "SHELL", "USER", "LOGNAME", "TMPDIR", "SSL_CERT_DIR", "LD_LIBRARY_PATH",
+                        "DYLD_LIBRARY_PATH", *_FILE_VARS})
 # The proxy variables the Docker client may inject (proxies.default), in both cases.
 _PROXY_NAMES = tuple(n for base in ("HTTPS", "HTTP", "ALL", "FTP", "NO")
                      for n in (f"{base}_PROXY", f"{base.lower()}_proxy"))
@@ -109,6 +111,25 @@ def claude_binary() -> Path:
     if not found:
         raise FileNotFoundError("`claude` is not on PATH; it is copied into the task container")
     return Path(os.path.realpath(found))
+
+
+def _create_network(docker: Docker, label: str, network: str, log) -> None:
+    result = docker(["network", "create", "--internal", "--label", label, network], log, check=False)
+    if result.timed_out:
+        raise RuntimeError(f"docker network failed (timed out after {DOCKER_STEP_TIMEOUT:g}s); see run.log")
+    if result.returncode == 0:
+        return
+    diagnostics = (
+        "all predefined address pools have been fully subnetted",
+        "could not find an available, non-overlapping IPv4 address pool among the defaults",
+    )
+    for message in diagnostics:
+        if message.casefold() in result.stderr.casefold():
+            raise DockerAddressPoolExhausted(
+                f"Docker: {message}. Check the daemon's default-address-pools and concurrent "
+                "isolated networks before retrying."
+            )
+    raise RuntimeError(f"docker network failed (exit {result.returncode}); see run.log")
 
 
 @dataclass
@@ -159,7 +180,7 @@ class ContainerSandbox:
         for leftover in (run_id, sandbox.proxy_name, f"{sandbox.proxy_name}-verify"):
             docker(["rm", "-f", leftover], log, check=False)
         docker(["network", "rm", sandbox.network], log, check=False)
-        docker(["network", "create", "--internal", "--label", sandbox.label, sandbox.network], log)
+        _create_network(docker, sandbox.label, sandbox.network, log)
         try:
             # After the network, inside the try: a failed create leaves no env-file dir behind.
             sandbox._scratch = Path(tempfile.mkdtemp(prefix="dokimi-env-"))

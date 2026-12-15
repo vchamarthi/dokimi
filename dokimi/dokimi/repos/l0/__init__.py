@@ -12,8 +12,11 @@ payload. No LLM call, no network beyond fetching the snapshot.
 from __future__ import annotations
 
 import posixpath
+from datetime import datetime, timezone
 from typing import Any
 
+from ..instruction_rules import detect_instructions
+from ..vendor_rules.scan import scan_rules
 from ..manifest import RepoManifest, match_glob
 from ..source import RepoTree, SourceError
 from ..static import STATUS_CLASSES, check_static, status_class
@@ -32,6 +35,12 @@ def guidance_files(tree: RepoTree, manifest: RepoManifest, also: tuple[str, ...]
     return [f for f in tree.files() if f in named or any(match_glob(p, f) for p in patterns)]
 
 
+def also_scan_docs(files: list[str], manifest: RepoManifest, also: tuple[str, ...] = ()) -> list[str]:
+    """The ``files`` that are only ``also_scan`` docs: no guidance glob matches them and ``also`` does not name them."""
+    named = set(also)
+    return [f for f in files if f not in named and not any(match_glob(g, f) for g in manifest.guidance_globs)]
+
+
 def _coverage_warnings(tree: RepoTree, manifest: RepoManifest, files: list[str]) -> tuple[list[str], list[str]]:
     """Warnings about guidance the manifest names but the tree lacks, and those of them that fail a gate.
 
@@ -39,13 +48,32 @@ def _coverage_warnings(tree: RepoTree, manifest: RepoManifest, files: list[str])
     missing ``also_scan`` file, or no guidance at all, means the scan checked less than it says.
     """
     tree_files = tree.files()
-    warnings = [f"guidance glob matches no file: {p}" for p in manifest.guidance_globs
+    warnings = [f"guidance glob matches no file: {p}" for p in manifest.written_globs
                 if not any(match_glob(p, f) for f in tree_files)]
     reasons = [f"guidance/also_scan matches no file: {p}" for p in manifest.also_scan
                if not any(match_glob(p, f) for f in tree_files)]
     if not files:
         reasons.append("no guidance file to scan")
     return warnings + reasons, reasons
+
+
+def _unscanned_instructions(tree: RepoTree, files: list[str]) -> list[str]:
+    """One warning per tracked instruction file (the ones ``repo inspect`` lists) that is not in ``files``, in tree order.
+
+    A local-private file (``CLAUDE.local.md``) is not listed, nor is a link to a file in ``files`` (``CLAUDE.md`` ->
+    ``AGENTS.md``): its text was checked. It is only a warning: a repository may leave a vendored or generated rule
+    file out on purpose, and no count or ``incomplete`` reason changes.
+    """
+    scanned = set(files)
+    harnesses: dict[str, list[str]] = {}
+    for item in detect_instructions(tree.files()):
+        if item.local_private or item.path in scanned or scanned.intersection(_link_target(tree, item.path)):
+            continue
+        names = harnesses.setdefault(item.path, [])
+        names.extend(h for h in item.harnesses if h not in names)
+    return [f"instruction file not scanned: {p} ({', '.join(harnesses[p])}); "
+            "add it to guidance.globs or set guidance.instructions: all"
+            for p in tree.files() if p in harnesses]
 
 
 def _is_build_input(path: str) -> bool:
@@ -80,6 +108,7 @@ def scan_repo(tree: RepoTree, manifest: RepoManifest, static: dict[str, Any] | N
     because the repository knows its own rules better. ``typecheck`` adds the
     ``python_fence`` claims (§8.2); None leaves the Python fences unchecked.
     """
+    vendor_report = scan_rules(tree, manifest.source_url, datetime.now(timezone.utc).date())
     files = guidance_files(tree, manifest, also)
     if manifest_files is None:
         manifest_files = (manifest.path, *_link_target(tree, manifest.path))
@@ -118,6 +147,7 @@ def scan_repo(tree: RepoTree, manifest: RepoManifest, static: dict[str, Any] | N
     scan_config = apply_config(claims, load_config(tree), scan.files)  # the ignores cover the repository's claims too
 
     warnings, reasons = _coverage_warnings(tree, manifest, files)
+    warnings += _unscanned_instructions(tree, files)
     rc_files = scan.cached("bazel", dict).get("unread", {})  # `.bazelrc` imports, whatever their names
     unread = {f: why for f, why in sorted(scan.unread.items())
               if "bazel" in scan.adapters and f not in skipped and (_is_build_input(f) or f in rc_files)}
@@ -139,8 +169,10 @@ def scan_repo(tree: RepoTree, manifest: RepoManifest, static: dict[str, Any] | N
     return {
         "repo": {"id": manifest.id, "tree": tree.label, "sha": sha, "manifest": manifest.path},
         "files": files,
+        "also_scan_files": also_scan_docs(files, manifest, also),
         "adapters": adapters,
         "adapters_detected": detected,
+        "vendor_rules": vendor_report,
         "counts": _counts(claims),
         "by_source": {"framework": _counts(framework),
                       "repository": None if static_info is None else _counts(repository)},
@@ -158,10 +190,10 @@ def scan_repo(tree: RepoTree, manifest: RepoManifest, static: dict[str, Any] | N
 
 
 def _referenced_unscanned(claims: list[dict[str, Any]], files: list[str], scan: Scan) -> list[dict[str, Any]]:
-    """The tracked Markdown files a scanned file's resolved path claim names exactly and the scan does not read.
+    """The tracked Markdown files a scanned file's resolved path or link claim names exactly and the scan does not read.
 
-    One hop: the scan's claims are those of ``files``, so a listed file's own references are never read. An ``ok`` path claim's ``why`` is the path it resolved to; the
-    bare-name and suffix matches (``ok_basename``, ``ok_suffix``) are guesses and name nothing.
+    One hop: the scan's claims are those of ``files``, so a listed file's own references are never read. An ``ok`` path claim's ``why`` is the path it resolved to; an
+    ``ok`` link claim's is :attr:`Claim.reaches`, which the report does not carry. The bare-name and suffix matches (``ok_basename``, ``ok_suffix``) are guesses and name nothing.
     """
     scanned = set(files)
     for f in files:  # a scanned link reads its target, so that doc is scanned
@@ -169,16 +201,17 @@ def _referenced_unscanned(claims: list[dict[str, Any]], files: list[str], scan: 
             scanned.add(scan.tree.resolve(f))
         except SourceError:
             continue
+    reached = {(c.file, c.line, c.claim): c.reaches for c in scan.claims if c.kind == "link"}
     named: dict[str, list[tuple[str, int]]] = {}
     for c in claims:
         # mutation-ok[drop-clause]: no other claim's `why` is a tracked path; the clauses state the rule
-        if c["source"] != "framework" or c.get("kind") != "path" or c["status"] != "ok":
+        if c["source"] != "framework" or c.get("kind") not in ("path", "link") or c["status"] != "ok":
             continue
+        path = reached[(c["file"], c["line"], c["claim"])] if c["kind"] == "link" else c["why"]
         try:  # the file the claim reaches through a link, as a checkout has it; a link to a directory is no doc
-            target = scan.tree.resolve(c["why"])
+            target = scan.tree.resolve(path)
         except SourceError:
             continue
-        # mutation-ok[drop-clause]: an `ok` path claim names a file of the listing, so the membership only states the rule
         if target in scan.file_set and target not in scanned and target.lower().endswith(".md"):
             named.setdefault(target, []).append((c["file"], c["line"]))
     return [{"file": f, "named_by": [f"{p}:{n}" for p, n in sorted(set(refs))]} for f, refs in sorted(named.items())]

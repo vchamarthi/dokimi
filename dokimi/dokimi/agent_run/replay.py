@@ -11,6 +11,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
 
+from dokimi.digest_entries import children_holding, unlistable_message
 from dokimi.files import InputError
 
 from .scoring import usage_summary
@@ -21,7 +22,8 @@ def replay(folder: Path, profile: str) -> dict[str, Any]:
         rows = _sklearnex(folder) if profile == "sklearnex" else _toolkit(folder)
         if not rows:
             raise ValueError("no eligible pilot sessions")
-        return {"mode": "replay", "profile": profile, "repeats": 3, "sessions": rows,
+        return {"mode": "replay", "profile": profile, "observed_at": "2026-11-24T00:00:00+00:00",
+                "repeats": 3, "sessions": rows,
                 "usage": usage_summary(rows, 3), "pilot_usage": usage_summary(rows, 3, pilot=True)}
     except (OSError, ValueError, KeyError, TypeError, SyntaxError) as exc:
         raise InputError(f"cannot read the {profile} pilot archive ({type(exc).__name__})") from exc
@@ -95,7 +97,12 @@ def _toolkit(folder: Path) -> list[dict[str, Any]]:
     tkm = folder / "tkm"
     tasks = _manifest(tkm / "tasks.py")
     rows = {}
-    for source in sorted((tkm / "runs").glob("*/session.json")):
+    runs_dir = tkm / "runs"
+    try:
+        sources = children_holding(runs_dir, "*", "session.json")
+    except OSError as exc:
+        raise ValueError(unlistable_message(runs_dir, exc)) from exc
+    for source in sources:
         data = _load(source)
         label = str(data["run"])
         if label not in {"0", "1", "2"}:

@@ -40,6 +40,7 @@ from pathlib import Path
 from typing import Iterable, Optional
 
 from dokimi import process
+from dokimi.files import retry_writable
 
 _LOG = logging.getLogger(__name__)
 
@@ -74,6 +75,7 @@ _ENV_EXACT = frozenset({
     "PATH", "LANG", "LANGUAGE", "TERM", "TZ", "SHELL", "USER", "LOGNAME",
     "http_proxy", "https_proxy", "no_proxy", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY",
     "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "NODE_EXTRA_CA_CERTS", "NODE_OPTIONS",
+    "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH",  # a relocatable (setup-python) Python needs it; SIP's /bin/sh drops DYLD_*
     # LLM provider selection and credentials.
     "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL",
     "ANTHROPIC_MODEL", "ANTHROPIC_SMALL_FAST_MODEL",
@@ -253,8 +255,10 @@ def remove_tree(path: Path) -> None:
             pass
     failed: list[BaseException] = []
 
-    def note(_func: object, _name: object, exc: BaseException) -> None:
-        failed.append(exc)  # rmtree goes on with the rest; 3.11 and 3.12 report a child gone meanwhile here too
+    def note(func: object, name: str, exc: BaseException) -> None:
+        retry_writable(func, name, exc)  # Windows will not delete a read-only file (git's objects): set it writable
+        if os.path.lexists(name):  # rmtree goes on with the rest; 3.11 and 3.12 report a child gone meanwhile here too
+            failed.append(exc)
 
     try:
         if sys.version_info >= (3, 12):

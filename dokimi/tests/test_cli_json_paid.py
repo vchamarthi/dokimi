@@ -434,7 +434,9 @@ def test_tools_preference_a_write_failure_after_the_calls_keeps_their_cost(monke
 
     assert code == 2 and doc["status"] == "failed" and doc["error"]["code"] == "input"
     assert doc["cost"]["calls"] == 40 and doc["cost"]["spent_usd"] == pytest.approx(0.04)
-    assert doc["next"] == []
+    assert len(doc["next"]) == 1 and doc["next"][0]["argv"] == ["dokimi", "tools", "preference", "--help"]
+    assert doc["next"][0]["why"] == "Show the arguments and inputs this command accepts."
+    assert doc["next"][0]["spends"] is False and doc["next"][0]["est_usd"] == 0
 
 
 def test_tools_preference_a_run_whose_calls_all_fail_json_exits_1_with_the_payload(monkeypatch, capsys, tmp_path):
@@ -612,3 +614,26 @@ def test_skill_coverage_json_names_the_call_limit(tmp_path, monkeypatch, capsys,
     assert doc["status"] == "budget_stopped"
     assert doc["limits"] == [{"code": "max_calls", "text": doc["reason"]}]
     assert "--max-calls" in doc["reason"]
+
+def test_personas_malformed_reply_json_keeps_the_call_cost(tmp_path, monkeypatch, capsys, reply, priced):
+    monkeypatch.setattr(reply, "invoke", lambda _prompt: SimpleNamespace(content="no json"))
+    out = tmp_path / "personas" / "lib.json"
+    code, doc = _cli(monkeypatch, capsys, *_personas_argv(out, "--json"))
+    assert code == 1 and doc["status"] == "failed" and doc["error"] is None
+    assert "was unusable" in doc["reason"]
+    assert doc["cost"]["calls"] == 1
+    assert doc["cost"]["spent_usd"] == pytest.approx(0.01)
+    assert not out.exists()
+
+
+def test_personas_transport_failure_json_reports_no_calls(tmp_path, monkeypatch, capsys, reply, priced):
+    def _broken(*a, **k):
+        raise RuntimeError("down")
+
+    monkeypatch.setattr(reply, "invoke", _broken)
+    out = tmp_path / "personas" / "lib.json"
+    code, doc = _cli(monkeypatch, capsys, *_personas_argv(out, "--json"))
+    assert code == 1 and doc["status"] == "failed" and doc["error"] is None
+    assert doc["cost"]["calls"] == 0
+    assert doc["cost"]["estimate_kind"] is None and doc["cost"]["spent_usd"] == 0.0
+    assert not out.exists()

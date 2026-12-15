@@ -60,7 +60,7 @@ question is `<testIdx>` when the config has one prompt and
 | `json` | Parses as JSON. With `values`, it must equal one of them. With `contains`, the answer may be any JSON value, or else it is the first JSON object or array anywhere in the answer; the scan tries the first 1000 `{` or `[` and stops once the tries that failed have scanned 1,000,000 characters in all (a try that fails on an overlong number, the depth limit or an unterminated string counts as scanning to the end of the text), so a value that starts after more brackets or more failed text than that reads as not JSON. | OpenAI `JsonMatch`; promptfoo `is-json`, `contains-json`, `equals` with an object value |
 | `judge` | One required point (`criterion`, `reference` or both), asked of the [checklist](benchmarking-and-comparison.md) judge in both polarities. 1 when the two agree that it is covered, 0 when they agree that it is not, 0.5 when they split. | Inspect `model_graded_qa`/`model_graded_fact`; a custom Inspect `@scorer`, on its docstring's first paragraph; OpenAI `ModelBasedClassify` specs; promptfoo `llm-rubric`, `g-eval`, `factuality`, `model-graded-closedqa`; every skill-creator expectation |
 | `unsupported` | Listed with the native name and never counted | promptfoo `javascript`, `python`, `similar`, `cost`, `latency`, negated judge asserts (`not-llm-rubric`) and other asserts; Inspect `pattern` (it compares an extracted group with the target) and Inspect scorers that are neither built in nor a `@scorer` of the file with a docstring; a row whose `ideal` or `target` is blank or missing |
-| `identifiers` | Every long option the answer names (`--x`, or the `pattern`, inside `within`) is in `known`; with `skill novelty ground --header/--shared-lib`, every name with a `--prefix` prefix is. An answer that names no option passes, since the check only rules names out. Not `sufficient`: a `sufficient` identifiers check is refused. | None: built from a tool's `--help` by `skill novelty ground`, for novelty probes |
+| `identifiers` | Every long option the answer names (`--x`, or the `pattern`, inside `within`) is in `known`; with `content novelty ground --header/--shared-lib`, every name with a `--prefix` prefix is. An answer that names no option passes, since the check only rules names out. Not `sufficient`: a `sufficient` identifiers check is refused. | None: built from a tool's `--help` by `content novelty ground`, for novelty probes |
 
 `role` (`veto`, `sufficient`, `evidence`) and `tier` are read by novelty probes only, as
 [grading-tiers](grading-tiers.md) describes. `eval score reference` does not use `role` to score,
@@ -102,7 +102,10 @@ so a rerun asks the model again.
 `eval score reference` writes eval.v1 for an `answers generate` file and an arms
 artifact for an `arms run` file. Each block carries `scorer: reference`, and
 the run's pass rates and mean scores are under `run_metadata.summary` (or
-`reference_scoring`).
+`reference_scoring`). The same block names the `questions` path and its `questions_sha256`: a
+digest of each question id with its `grading` block, which changes when a check or an expected
+answer is edited or a question is added or removed (with or without a `grading` block), not when the
+question text, question order or key order is.
 
 ## Red-teaming the grading
 

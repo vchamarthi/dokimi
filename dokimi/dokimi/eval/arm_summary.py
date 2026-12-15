@@ -16,6 +16,7 @@ from __future__ import annotations
 import logging
 import math
 import time
+from dataclasses import replace
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from dokimi.measure import as_float
@@ -82,6 +83,21 @@ def question_deltas(scores: Mapping[str, Any], baseline_arm: str) -> Tuple[Dict[
     return deltas, errors
 
 
+def _count_skill(s: Dict[str, Any], skill: Mapping[str, Any]) -> None:
+    """Add one answer's skill fields to an arm's running counts.
+
+    ``loaded`` is the printed-text rule: a read whose text the model never saw
+    is a call (``called``), not a load (code arms).
+    """
+    if skill.get("offered"):
+        s["skill_offered_n"] += 1
+    if skill.get("called"):
+        s["skill_called_n"] += 1
+    if skill.get("loaded"):
+        s["skill_loaded_n"] += 1
+    s["skill_call_total"] += int(skill.get("call_count") or 0)
+
+
 def summarize_agentic_usage(records: Iterable[RecordLike]) -> Dict[str, Any]:
     """Aggregate tool-use/discoverability signals from answer records.
 
@@ -103,6 +119,7 @@ def summarize_agentic_usage(records: Iterable[RecordLike]) -> Dict[str, Any]:
                     "iteration_total": 0,
                     "skill_offered_n": 0,
                     "skill_called_n": 0,
+                    "skill_loaded_n": 0,
                     "skill_call_total": 0,
                     "usage_n": 0,
                     "stamped_n": 0,
@@ -119,12 +136,7 @@ def summarize_agentic_usage(records: Iterable[RecordLike]) -> Dict[str, Any]:
             if usage:
                 s["usage_n"] += 1
                 s["stamped_n"] += int(usage.get("counts") == TOOL_COUNTS)
-            skill = usage.get("skill") or {}
-            if skill.get("offered"):
-                s["skill_offered_n"] += 1
-            if skill.get("called"):
-                s["skill_called_n"] += 1
-            s["skill_call_total"] += int(skill.get("call_count") or 0)
+            _count_skill(s, usage.get("skill") or {})
 
     summary: Dict[str, Any] = {}
     for arm_name, s in stats.items():
@@ -137,8 +149,9 @@ def summarize_agentic_usage(records: Iterable[RecordLike]) -> Dict[str, Any]:
             "avg_iterations": round(s["iteration_total"] / n, 2),
             "skill_offered_n": skill_offered_n,
             "skill_called_n": s["skill_called_n"],
+            "skill_loaded_n": s["skill_loaded_n"],
             "skill_load_rate": (
-                round(s["skill_called_n"] / skill_offered_n, 3)
+                round(s["skill_loaded_n"] / skill_offered_n, 3)
                 if skill_offered_n else None
             ),
             "avg_skill_calls": (
@@ -262,8 +275,9 @@ def cost_summary(records: Iterable[RecordLike]) -> Dict[str, Any]:
     Sums the per-row ``metrics{}`` blocks into a :class:`dokimi.spend.Spend`.
     ``total_cost_usd`` is the priced calls' sum, with ``cost_known_n`` of
     ``total_llm_calls`` priced; the cache-hit ratio guards against a zero
-    prompt-token denominator. The exact ratio is provider-dependent: here it
-    is read cache tokens / prompt tokens.
+    prompt-token denominator. Token totals and cache-hit ratios include recorded
+    usage from replayed answers for comparisons. ``paid_tokens`` gives the token
+    totals for the current run's paid calls when any answers were replayed.
     """
     per_arm: Dict[str, Dict[str, Any]] = {}
     for rec in as_records(records, source="answers", kind="answers"):
@@ -272,10 +286,15 @@ def cost_summary(records: Iterable[RecordLike]) -> Dict[str, Any]:
             if not isinstance(m, dict):
                 continue
             acc = per_arm.setdefault(arm_name, {
-                "n": 0, "spend": Spend(), "latency_sec": 0.0, "ttft_sec_sum": 0.0, "ttft_n": 0,
+                "n": 0, "spend": Spend(), "replayed_usage": Spend(), "saw_replay": False,
+                "latency_sec": 0.0, "ttft_sec_sum": 0.0, "ttft_n": 0,
             })
             acc["n"] += 1
-            acc["spend"].add(to_record(m))
+            usage = to_record(m)
+            acc["spend"].add(replace(usage, replayed=answer.replayed))
+            if answer.replayed:
+                acc["replayed_usage"].add(usage)
+                acc["saw_replay"] = True
             acc["latency_sec"] += m.get("latency_sec", 0.0) or 0.0
             if m.get("ttft_sec") is not None:
                 acc["ttft_sec_sum"] += m["ttft_sec"]
@@ -285,15 +304,21 @@ def cost_summary(records: Iterable[RecordLike]) -> Dict[str, Any]:
     for arm_name, acc in per_arm.items():
         n = acc["n"] or 1
         spend = acc["spend"]
-        out[arm_name] = {
+        recorded = spend + acc["replayed_usage"]
+        row = {
             "n": acc["n"],
             **spend_fields(spend),
+            **{field: getattr(recorded, field) for field in SPEND_FIELDS[3:]},
+            "replayed_calls": spend.replayed_calls,
             "mean_latency_sec": round(acc["latency_sec"] / n, 4),
             "mean_ttft_sec": (round(acc["ttft_sec_sum"] / acc["ttft_n"], 4)
                               if acc["ttft_n"] else None),
-            "cache_hit_ratio": (round(spend.cache_read_tokens / spend.prompt_tokens, 4)
-                                if spend.prompt_tokens else None),
+            "cache_hit_ratio": (round(recorded.cache_read_tokens / recorded.prompt_tokens, 4)
+                                if recorded.prompt_tokens else None),
         }
+        if acc["saw_replay"]:
+            row["paid_tokens"] = {field: getattr(spend, field) for field in SPEND_FIELDS[3:]}
+        out[arm_name] = row
     return out
 
 

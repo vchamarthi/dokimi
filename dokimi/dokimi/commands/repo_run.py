@@ -20,9 +20,10 @@ if TYPE_CHECKING:
 
 from dokimi.atomic_write import write_text_atomic
 from dokimi import cli_flags
-from dokimi.cli_types import positive_usd
+from dokimi.cli_types import docker_cpus, positive_usd
 from dokimi import docker_cmd
 from dokimi.exit_codes import EXIT_FAILURE, EXIT_INCONCLUSIVE, EXIT_INFRA
+from dokimi.repos.container import DEFAULT_NAME_PREFIX, NAME_PREFIX_RE
 from dokimi.repos.harness_profile import DELEGATION_MODES
 from dokimi.repos.source import SourceArgumentError, tree_path
 from dokimi.repos.task_source import (
@@ -37,6 +38,15 @@ from dokimi.repos.sign_in import NotSignedIn, check_container_signed_in
 from dokimi.repos.sign_in import add_flag as add_preflight_flag, apply_flag as apply_preflight_flag
 
 
+class BatchExit(SystemExit):
+    """A `repo run` that exits before its batch summary exists (exit 1 or 5), with its ✗ line as ``message``: the
+    ``--json`` document names it. Printed and raised as the plain ``sys.exit`` it replaces when nothing catches it."""
+
+    def __init__(self, code: int, message: str) -> None:
+        super().__init__(code)
+        self.message = message
+
+
 def refuse_typed(source, args: argparse.Namespace) -> None:
     """Exit 2 for what the user typed, and for a ``--manifest`` or ``--suite`` leaving the tree.
     Task links are checked in ``_context``; other tree paths fail later, with exit 1."""
@@ -48,7 +58,7 @@ def refuse_typed(source, args: argparse.Namespace) -> None:
         raise InputError(str(exc)) from exc
     except ValueError as exc:  # SourceError: git cannot read the pinned path; or a prefix that is not UTF-8
         print(f"✗ {exc}", file=sys.stderr)
-        sys.exit(EXIT_FAILURE)
+        raise BatchExit(EXIT_FAILURE, str(exc)) from exc
     if args.manifest and not args.manifest_file:
         _refuse_escape(args.manifest)
     if getattr(args, "suite", None) is not None:  # an empty path is given, not omitted: refused below, not skipped
@@ -74,7 +84,6 @@ def _context(args: argparse.Namespace, out: Path, source, pin: bool = False):
     (whose tag is the build context's digest). ``source`` is the source as typed (``parse_source``), already refused
     by :func:`refuse_typed` when the user mistyped it.
     """
-    from dokimi.repos import open_source
     from dokimi.repos.container import DockerRunner
     from dokimi.repos.grading import EvalContext
     from dokimi.repos.graders import graders_digest
@@ -85,9 +94,9 @@ def _context(args: argparse.Namespace, out: Path, source, pin: bool = False):
     from dokimi.repos.manifest import require_runnable
 
     from ._shared import cache_dir_from_args
-    from .repo import manifest_for_tree
+    from .repo import manifest_for_tree, open_listed
 
-    tree = open_source(source, cache_dir_from_args(args))
+    tree = open_listed(source, cache_dir_from_args(args))
     manifest = manifest_for_tree(tree, args)
     _check_task_json_links(tree, manifest)  # refuse task paths that leave the source repository
     require_runnable(manifest)
@@ -101,7 +110,9 @@ def _context(args: argparse.Namespace, out: Path, source, pin: bool = False):
     _check_exported_task_json_links(staged, manifest)
     _require_grade(staged, manifest, args.task)  # before the pin and the image build
     suite = _suite_bases(args, tree, staged, manifest, cache_dir_from_args(args))  # its pins go in the batch pin
-    runner = DockerRunner(args.docker)
+    cpus = getattr(args, "cpus", None)
+    prefix = getattr(args, "container_prefix", DEFAULT_NAME_PREFIX)
+    runner = DockerRunner(args.docker, name_prefix=prefix, cpus=cpus)
     image, ctx_dir = args.image, None
     if not image:
         sha = getattr(tree, "sha", None)
@@ -114,7 +125,7 @@ def _context(args: argparse.Namespace, out: Path, source, pin: bool = False):
     elif not runner.image_exists(image):
         raise ValueError(f"--image {image} does not exist")
     if pin:
-        stamp: dict[str, Any] = {"tree": tree.label, "eval_dir": tree_digest(staged), "image": image}
+        stamp: dict[str, Any] = {"tree": tree.label, "eval_dir": tree_digest(staged), "image": image, "cpus": cpus}
         stamp.update(_suite_pin(suite))
         if _uses_builtin_graders(staged, manifest):  # else no score depends on them: an upgrade keeps the batch
             stamp["graders"] = graders_digest()
@@ -198,7 +209,7 @@ def _uses_builtin_graders(content: Path, manifest: RepoManifest) -> bool:
 _SUITE_KEYS = ("suite", "suite_plan")
 
 
-def _pin_batch(batch_dir: Path, pin: dict[str, str]) -> None:
+def _pin_batch(batch_dir: Path, pin: dict[str, Any]) -> None:
     path = batch_dir / "_eval" / "batch.json"
     if path.exists():
         try:
@@ -215,7 +226,8 @@ def _pin_batch(batch_dir: Path, pin: dict[str, str]) -> None:
             raise ValueError(f"batch {batch_dir.name} was run from {was}, not {now}; use another --name")
         return
     path.parent.mkdir(parents=True, exist_ok=True)
-    write_text_atomic(path, json.dumps(pin) + "\n")
+    stored = {k: v for k, v in pin.items() if k != "cpus" or v is not None}
+    write_text_atomic(path, json.dumps(stored) + "\n")
 
 
 def _pair(text: str) -> tuple[str, str]:
@@ -343,12 +355,11 @@ def cmd_repo_tasks_check(args: argparse.Namespace) -> None:
 
 def cmd_repo_tasks_replay(args: argparse.Namespace) -> None:
     """One dokimi:review_replay task per merged PR of a recorded threads file (contract §4.6; no LLM, no GitHub)."""
-    from dokimi.repos import open_source
     from dokimi.repos.replay import DEFAULT_PROMPT, History, Options, build_all, read_threads
     from dokimi.repos.workspace import source_git_dir
 
     from ._shared import cache_dir_from_args, parse_source
-    from .repo import manifest_for_tree
+    from .repo import manifest_for_tree, open_listed
 
     source = parse_source(args)
     refuse_typed(source, args)  # before the input files: a source refusal is not masked by an unreadable one
@@ -357,10 +368,12 @@ def cmd_repo_tasks_replay(args: argparse.Namespace) -> None:
         prompt = Path(args.prompt_file).read_text(encoding="utf-8").strip() if args.prompt_file else DEFAULT_PROMPT
         if not prompt:
             raise ValueError(f"the prompt file {args.prompt_file} is empty")
-        tree = open_source(source, cache_dir_from_args(args))
+        tree = open_listed(source, cache_dir_from_args(args))
         manifest = manifest_for_tree(tree, args)
         opts = Options(out=Path(args.out), window=args.window, prompt=prompt, force=args.force, fetch=source.remote)
         outcomes = build_all(History(source_git_dir(source, tree, cache_dir_from_args(args))), manifest, prs, opts)
+    except InputError:  # see cmd_repo_tasks_check (#826)
+        raise
     except run_errors() as exc:
         print(f"✗ {exc}", file=sys.stderr)
         sys.exit(EXIT_FAILURE)
@@ -379,7 +392,6 @@ def cmd_repo_tasks_replay(args: argparse.Namespace) -> None:
 
 def cmd_repo_tasks_authoring(args: argparse.Namespace) -> None:
     """One dokimi:hidden_tests task per merged PR of a recorded PR file (contract §4.8; no LLM, no GitHub)."""
-    from dokimi.repos import open_source
     from dokimi.repos.replay import History, read_threads
     from dokimi.repos.replay.authoring import Options
     from dokimi.repos.replay.authoring_prompt import DEFAULT_INSTRUCTION
@@ -387,7 +399,7 @@ def cmd_repo_tasks_authoring(args: argparse.Namespace) -> None:
     from dokimi.repos.workspace import source_git_dir
 
     from ._shared import cache_dir_from_args, parse_source
-    from .repo import manifest_for_tree
+    from .repo import manifest_for_tree, open_listed
 
     source = parse_source(args)
     refuse_typed(source, args)  # before the input files: a source refusal is not masked by an unreadable one
@@ -396,11 +408,13 @@ def cmd_repo_tasks_authoring(args: argparse.Namespace) -> None:
         text = Path(args.prompt_file).read_text(encoding="utf-8").strip() if args.prompt_file else DEFAULT_INSTRUCTION
         if not text:
             raise ValueError(f"the prompt file {args.prompt_file} is empty")
-        tree = open_source(source, cache_dir_from_args(args))
+        tree = open_listed(source, cache_dir_from_args(args))
         manifest = manifest_for_tree(tree, args)
         opts = Options(out=Path(args.out), max_lines=args.max_lines, instruction=text, force=args.force,
                        fetch=source.remote)
         outcomes = build_all(History(source_git_dir(source, tree, cache_dir_from_args(args))), manifest, prs, opts)
+    except InputError:  # see cmd_repo_tasks_check (#826)
+        raise
     except run_errors() as exc:
         print(f"✗ {exc}", file=sys.stderr)
         sys.exit(EXIT_FAILURE)
@@ -421,16 +435,36 @@ def cmd_repo_tasks_authoring(args: argparse.Namespace) -> None:
 
 
 def cmd_repo_run(args: argparse.Namespace) -> None:
-    """Run agents on the tasks, grade every run, write one result.json per cell."""
+    """Run agents on the tasks, grade every run, write one result.json per cell. With --json (#94 F2) stdout holds
+    the one cli_output.v1 document and the run's own lines go to stderr."""
     apply_preflight_flag(args)
     arms = [a for spec in args.arm for a in spec.split(",") if a]
     batch_dir = (Path(args.out) / args.batch).resolve()
+    if args.json:
+        return _run_document(args, arms, batch_dir)
     with contextlib.ExitStack() as lock:  # held until every cell is graded
-        _run_locked(args, arms, batch_dir, lock)
+        summary = _run_locked(args, arms, batch_dir, lock)
+    _exit_of_batch(summary)
 
 
-def _run_locked(args: argparse.Namespace, arms: list[str], batch_dir: Path, lock: contextlib.ExitStack) -> None:
-    from dokimi.repos import open_source
+def _run_document(args: argparse.Namespace, arms: list[str], batch_dir: Path) -> None:
+    """`repo run --json`: the batch's document, then the exit code the batch table gives it."""
+    from dokimi import cli_output
+    from dokimi.commands.repo_run_json import batch_document
+
+    summary, stop = None, None
+    try:
+        with cli_output.quiet_stdout(), contextlib.ExitStack() as lock:
+            summary = _run_locked(args, arms, batch_dir, lock)
+        _exit_of_batch(summary)
+    except SystemExit as exc:  # _exit_of_batch's code for a batch that ran, or a BatchExit before any summary
+        stop = exc
+    cli_output.emit(batch_document(args, batch_dir, summary, stop))
+    if stop is not None:
+        raise stop  # the document is printed; cli.main keeps the exit code
+
+
+def _run_locked(args: argparse.Namespace, arms: list[str], batch_dir: Path, lock: contextlib.ExitStack) -> dict:
     from dokimi.repos.arms import check_arms
     from dokimi.repos.batch_ledger import pin_arms, pin_skills, write_skill_pin
     from dokimi.repos.bases import ConfigRefused, check_mcp_configs
@@ -444,6 +478,7 @@ def _run_locked(args: argparse.Namespace, arms: list[str], batch_dir: Path, lock
     from dokimi.repos.workspace import load_tasks, parse_arm, source_git_dir
 
     from ._shared import cache_dir_from_args, parse_source
+    from .repo import open_listed
 
     source = parse_source(args)  # as typed, before the build and the pin: a usage error
     refuse_typed(source, args)  # before the arms and the harness
@@ -455,7 +490,7 @@ def _run_locked(args: argparse.Namespace, arms: list[str], batch_dir: Path, lock
         candidates = load_candidate_file(args.candidates) if args.candidates else None
         profile.tool_args(args.tools, args.delegation)  # a profile that cannot turn subagents off: refuse now
         harness_bin = _harness_bin(args.bin or profile.bin)
-        arms = pin_arms(parsed, source_git_dir(source, open_source(source, cache_dir_from_args(args)), cache_dir_from_args(args)),
+        arms = pin_arms(parsed, source_git_dir(source, open_listed(source, cache_dir_from_args(args)), cache_dir_from_args(args)),
                         args.source)
         lock.enter_context(batch_lock(batch_dir))  # before _context, which rewrites _eval/content
         ctx, _ = _context(args, batch_dir, source, pin=True)
@@ -488,19 +523,19 @@ def _run_locked(args: argparse.Namespace, arms: list[str], batch_dir: Path, lock
         raise
     except DockerError as exc:  # the docker CLI or daemon failed: infrastructure, not a verdict (§2.6)
         print(f"✗ {exc}", file=sys.stderr)
-        sys.exit(EXIT_INFRA)
+        raise BatchExit(EXIT_INFRA, str(exc)) from exc
     except (LoginError, ConfigRefused, NotSignedIn) as exc:  # no login to carry, a config the agent's CLI rejects, or
         raise InputError(str(exc)) from exc  # no credential: refused before any cell, not rerun (cli.main exits 2)
     except run_errors() as exc:
         print(f"✗ {exc}", file=sys.stderr)
-        sys.exit(EXIT_FAILURE)
+        raise BatchExit(EXIT_FAILURE, str(exc)) from exc
     print(f"{summary['ran']} ran, {summary['skipped']} already done, {len(summary['errors'])} crashed, "
           f"{summary['budget_stopped']} not started (batch budget), {summary['unsupported']} unsupported; "
           f"${summary['spent_usd']:.4f}")
     if summary["probe_failed"]:
         print(f"✗ the host probe failed, so these tasks have cells that were not run: {', '.join(summary['probe_failed'])}",
               file=sys.stderr)
-    _exit_of_batch(summary)
+    return summary
 
 
 def _refuse_before_any_cell(ctx, tasks, option) -> None:
@@ -580,6 +615,13 @@ def _timeout_flag(p: argparse.ArgumentParser, phases: tuple[str, ...], positive_
     p.set_defaults(build_timeout=docker_cmd.BUILD_TIMEOUT_S, grade_timeout=3600)
 
 
+def _container_prefix(value: str) -> str:
+    if not NAME_PREFIX_RE.fullmatch(value):
+        raise argparse.ArgumentTypeError(f"{value!r} is not a docker name: use letters, digits, '_', '.' or '-', "
+                                         "starting with a letter or digit")
+    return value
+
+
 def _common(p: argparse.ArgumentParser, source_help: str, cache_help: str, positive_int,
             timeout_phases: tuple[str, ...], store_action: str | type[argparse.Action] = "store") -> None:
     p.add_argument("source", help=source_help)
@@ -600,6 +642,12 @@ def _common(p: argparse.ArgumentParser, source_help: str, cache_help: str, posit
     p.add_argument("--build-network", default=None, dest="build_network",
                    help="docker build --network (for example host, behind a local proxy)")
     _timeout_flag(p, timeout_phases, positive_int)
+    cli_flags.add(p, "container", "--container-prefix", type=_container_prefix, default=DEFAULT_NAME_PREFIX,
+                  dest="container_prefix",
+                  metavar="PREFIX", help="The first part of each container's name (default dokimi), so a wrapper "
+                                         "around docker can name its own containers")
+    cli_flags.add(p, "container", "--cpus", type=docker_cpus, default=None, metavar="N",
+                  help="docker --cpus for each container a run starts: a cap on the CPUs a shared host gives it")
     p.add_argument("--cache", action="append", default=None, metavar="NAME=DIR",
                    help="Host directory for the manifest cache NAME; repeatable")
     p.add_argument("--cache-root", default=None, dest="cache_root",
@@ -711,7 +759,9 @@ def register(repo_sub, eval_sub, positive_int, source_help: str, cache_help: str
                        "the cells unsupported; results carry the host fingerprint, so `repo report` groups them by it. "
                        "Default: the manifest's label_host (off); --no-label-host overrides a manifest that sets it")
     add_preflight_flag(run_p)
-    run_p.set_defaults(func=cmd_repo_run)
+    cli_flags.add(run_p, "output", "--json", action="store_true",
+                  help="Print cli_output.v1 on stdout (the batch summary under data); the run's own lines go to stderr")
+    run_p.set_defaults(func=cmd_repo_run, emits_cli_output=True, cli_kind="repo run")
 
     report_p = repo_sub.add_parser("report", help="Per (task, arm, model) table over a batch directory")
     report_p.add_argument("batch_dir", help="<out>/<batch> of `repo run`")

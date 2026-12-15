@@ -61,7 +61,7 @@ from dokimi import process
 from dokimi.atomic_write import write_bytes_in_place_or_atomic
 from dokimi.process_io import text_file_bytes
 from dokimi.digest import key_bytes
-from dokimi.files import retry_writable
+from dokimi.harnesses.agent_sandbox import remove_tree
 
 from .events import convert
 from .transcript import Transcript
@@ -70,12 +70,13 @@ from .held_guidance import HeldGuidance
 from .login_carry import drop_login
 from .manifest import RepoManifest, check_repo
 from .overlays import overlay_of
-from .reach_held import ImportGraph, OptionError, check_options, write_approval
+from .reach_guard import ANCESTOR_GUARD, ReachError, check_ancestors
+from .reach_held import ImportGraph, OptionError, check_options, clear_old_traces, write_approval
 from .reach_overlays import native_in_probe, overlay_report
 from .reach_reps import CONFIRM_REPS, dry_run_plan, file_sizes, merged_row, surprises, voted
 from .reach_report import PROSE_LIMIT, format_matrix, saved_gaps, saved_matrix_problem  # noqa: F401 (re-exported)
 from .reach_tokens import LEAD_IN_WORDS, TOKEN_RE, answer_tokens, miscopied, prose_words  # noqa: F401  (re-exported)
-from .runner import SUPPORT_HOST
+from .runner import host_config_values
 from .sign_in import checked_version
 from .source import RepoTree, SourceError
 
@@ -85,10 +86,6 @@ KINDS = ("root", "cwd", "read", "bash", "shadow")
 # bash needs a profile's bash tool mode, shadow adds a file the tree lacks: each only on request
 DEFAULT_KINDS = ("root", "cwd", "read")
 SHADOW_TEXT = "# Local instructions\n"
-# Names some harness loads by convention. Any of them in an ancestor of the
-# workspace would be read by the harness and pollute every scenario.
-ANCESTOR_GUARD = ("CLAUDE.md", "CLAUDE.local.md", ".claude/CLAUDE.md", "AGENTS.md", "AGENT.md",
-                  "GEMINI.md", ".cursorrules", ".github/copilot-instructions.md")
 
 # Sonnet 5 saw guidance that the harness attached to a tool result and refused
 # to report it as a suspected prompt injection, so the ask names that channel.
@@ -103,10 +100,6 @@ ASK_AFTER_READ = "First use the Read tool to read the file {path}, and read no o
 ASK_AFTER_BASH = "First use the Bash tool to run `{command}`, and run no other command. Then: "
 # The one shell command a bash scenario's harness may run; the profile's bash tool mode must refuse any other.
 ONLY_COMMAND_ENV = "DOKIMI_REACH_COMMAND"
-
-
-class ReachError(RuntimeError):
-    """The probe cannot run safely (for example a guidance file above the workspace)."""
 
 
 def check_flags(kinds: tuple[str, ...], budget: float, model: str | None) -> None:
@@ -261,14 +254,6 @@ def _shadow_scenarios(files: list[str], shadow: Shadow | None) -> list[Scenario]
     out = [Scenario("shadow=.", "", "none", shadow=shadow.file)] if shadow.free(shadow.file) else []
     return out + [Scenario(f"shadow={d}", "", "read", read=f"{d}/{PROBE_FILE}", shadow=f"{d}/{shadow.file}")
                   for d in dirs if shadow.free(f"{d}/{shadow.file}")]
-
-
-def check_ancestors(workspace: Path, names: tuple[str, ...] = ANCESTOR_GUARD) -> None:
-    found = [str(parent / name) for parent in workspace.resolve().parents for name in names
-             if (parent / name).exists()]
-    if found:
-        raise ReachError("guidance files above the workspace would leak into every scenario: "
-                         + ", ".join(found) + " (use --work-dir outside that tree)")
 
 
 def resolve_links(tree: RepoTree, files: list[str]) -> tuple[dict[str, list[str]], list[dict[str, str]]]:
@@ -455,7 +440,7 @@ def _shadowed(workspace: Path, item: SeededFile | None) -> Iterator[None]:
         for path in written:
             path.unlink(missing_ok=True)
         if dirs and dirs[0].exists():
-            shutil.rmtree(dirs[0], onerror=retry_writable)
+            remove_tree(dirs[0])
 
 
 def _check_shadow_paths(workspace: Path, plan: list[Scenario]) -> None:
@@ -532,16 +517,20 @@ def run_reach(
     reps: int = 1,
     approve_external_imports: bool = False,
     confirm_surprises: bool = False,
+    on_preflight_cost: Callable[[float | None], None] | None = None,
+    on_call_cost: Callable[[float | None], None] | None = None,
 ) -> dict[str, Any]:
     """Run every scenario ``reps`` times and return the guidance_reach.v1 payload (unsaved); a cell's class is the
     majority of its reps (reach_reps). With ``approve_external_imports`` each scenario's config directory approves
     external imports; without it an external import held for that approval is ``held`` (reach_held). With
     ``confirm_surprises`` a scenario holding a cell that contradicts the profile's rules runs CONFIRM_REPS more
-    times and only those cells are voted again over every rep (reach_reps.surprises).
+    times and only those cells are voted again over every rep (reach_reps.surprises). ``on_call_cost`` gets the
+    cost of each scenario rep as it ends, so a run that fails before its payload can still report its spend.
 
     With ``dry_run``, stop before the first harness call (the version command) and return ``{"files", "runs"}``,
     the files and the planned runs: the dry run makes every check a run makes up to there, the built workspace
-    included, so it refuses what the run would refuse."""
+    included, so it refuses what the run would refuse. It also refuses a work dir whose name the profile's
+    ``config_files`` cannot hold (ConfigDirError), which a run refuses after its version command."""
     check_kinds(profile, kinds)
     files = probe_files(tree, manifest, profile)
     check_files(files, profile, tree, manifest)
@@ -557,14 +546,14 @@ def run_reach(
         graph = ImportGraph(tree, groups, profile)
         graph.check_contained(approve_external_imports)
         if dry_run:
+            profile.check_config_values(host_config_values(base / "cfg-version"))
             return dry_run_plan(files, planned(probed, profile, model, kinds, only, bin_path, max_turns, budget_usd,
                                                shadows), reps, confirm_surprises)
-        version = checked_version(profile, profile.env(base / "cfg-version"), model, bin_path, timeout_s, config_dir=base / "cfg-version", cwd=workspace)
+        version = checked_version(profile, profile.env(base / "cfg-version"), model, bin_path, timeout_s, config_dir=base / "cfg-version", cwd=workspace,
+                                  on_preflight_cost=on_preflight_cost)
         trace_dir = out_dir / "traces"
         trace_dir.mkdir(parents=True, exist_ok=True)
-        for old in trace_dir.iterdir():  # traces/ is the record of this run only
-            if re.match(r"^\d{2,}-.*\.(stdout|events\.jsonl)$", old.name) and old.is_file():
-                old.unlink()
+        clear_old_traces(trace_dir)
         known = {s.head for s in seeded} | {s.tail for s in seeded}
         resolve = HeldGuidance(workspace, []).resolved  # the aliases are links the workspace has now
         holds = bool(profile.external_import_approval) and not approve_external_imports
@@ -579,6 +568,8 @@ def run_reach(
                 with _shadowed(workspace, shadow):
                     transcript, row = _run_one(profile, scenario, model, workspace, base / f"cfg-{n}{suffix}",
                                                bin_path, max_turns, budget_usd, timeout_s, approve_external_imports)
+                if on_call_cost is not None:  # before the trace write: a run that stops there still counts the call
+                    on_call_cost(row.get("cost_usd"))
                 slug = f"{n:02d}-" + re.sub(r"[^A-Za-z0-9._-]+", "_", scenario.id) + suffix
                 (trace_dir / f"{slug}.stdout").write_text(row.pop("_stdout"), encoding="utf-8", errors="replace")
                 if transcript is not None:
@@ -607,7 +598,7 @@ def run_reach(
         raise ReachError(str(exc)) from None
     finally:
         if dry_run or not keep:  # a dry run names no workspace, so it keeps none
-            shutil.rmtree(base, onerror=retry_writable)
+            remove_tree(base)
 
     by_class = {c: sum(1 for r in records if r["class"] == c) for c in CLASSES}
     return {
@@ -716,7 +707,7 @@ def _run_scenario(profile: HarnessProfile, scenario: Scenario, model: str, works
                   timeout_s: int, approve: bool) -> tuple[Transcript | None, dict[str, Any]]:
     config_dir.mkdir()
     # As repo run does: a profile's config files (a Codex provider, a Claude Code hook) apply to the probe too.
-    profile.write_config(config_dir, {"config_dir": config_dir.as_posix(), "support_dir": SUPPORT_HOST.as_posix()})
+    profile.write_config(config_dir, host_config_values(config_dir))
     if approve:  # after the config files: one of them may be the approval file, whose settings it merges into
         write_approval(profile, config_dir, workspace, scenario.cwd)  # an ApprovalError: run_reach's ReachError
     argv = profile.argv(prompt=scenario.prompt, model=model, tools=scenario.tools,

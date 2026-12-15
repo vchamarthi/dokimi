@@ -8,7 +8,7 @@ the panel, RAGAS, grounding, the reports, the gates, the judge-reliability check
 reads question text, answers, context, scores and ground truth through this module,
 so a key no writer writes cannot be read by mistake.
 
-Shapes it reads (the writers are ``eval/answerer.py``, ``eval/judge.py``,
+Shapes it reads (the writers are ``eval/arms_adapter.py``, ``eval/judge.py``,
 ``eval/panel.py`` and ``eval/arm_runner.py``):
 
 * **binary**: two conditions under the persisted keys :data:`CONTEXT`
@@ -70,7 +70,7 @@ CONTEXT = "with_docs"
 BASELINE = "without_docs"
 BINARY = (CONTEXT, BASELINE)
 
-#: ``doc_source`` values the answerer writes when no document reached the prompt.
+#: ``doc_source`` values that answers files written before #228 step 6 hold when no document reached the prompt.
 NO_RETRIEVAL_SOURCES = frozenset({"fallback_none", "none"})
 
 #: A question id as persisted: ``questions.v1`` allows strings and integers.
@@ -159,6 +159,11 @@ class Score:
     def agreement(self) -> Optional[float]:
         """Panel inter-rater agreement (0-1), when a panel scored it."""
         return _number(self.raw.get("agreement_score"))
+
+    @property
+    def agreement_given(self) -> bool:
+        """Whether the record carries an ``agreement_score`` that is not ``null``, readable as a number or not."""
+        return self.raw.get("agreement_score") is not None
 
     @property
     def incomplete(self) -> bool:
@@ -671,7 +676,7 @@ def _looks_judged(item: Mapping[str, Any]) -> bool:
 def _retrieval_hit(context: Optional[Answer], conditions: Sequence[str]) -> Optional[bool]:
     """What a binary answers record says about retrieval for its context arm.
 
-    ``False`` when the answerer stamped a no-retrieval ``doc_source`` or passed no
+    ``False`` when the record holds a no-retrieval ``doc_source`` (files before #228 step 6) or no
     ``retrieved_docs``; ``None`` when there is no binary context-arm answer.
     """
     if context is None or set(conditions) - set(BINARY):

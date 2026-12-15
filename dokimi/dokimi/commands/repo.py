@@ -21,16 +21,35 @@ from dokimi.commands._shared import (cache_dir_from_args, code_index_for, normal
                                      print_scan_text, scan_gate, scan_reason, typecheck_or_exit)
 from dokimi.commands.repo_scan import loaded_with_default
 from dokimi.files import InputError, read_json_input
+from dokimi.repos.l0.settings_note import settings_summary
+
+
+def open_listed(source: RepoSource, cache_dir):
+    """``open_source``, with a working tree listed once: one git cannot list (no git on PATH, #1953) is a usage error (2)
+    for the commands that open the source inside their own run-error handler, not a failed run (1)."""
+    from dokimi.repos import WorkTree, open_source
+    from dokimi.repos.source import SourceArgumentError
+
+    tree = open_source(source, cache_dir)
+    if isinstance(tree, WorkTree):
+        try:
+            tree.files()
+        except SourceArgumentError as exc:
+            raise InputError(str(exc)) from exc
+    return tree
 
 
 def _open_tree(source: RepoSource, args: argparse.Namespace):
     """The source's tree, cloned into ``--cache-dir`` when remote: a bad ``--cache-dir`` or a pinned local path that is not the repository root is a usage error (2); a clone, fetch or pin resolution failure is 1."""
-    from dokimi.repos import SourceError, open_source
+    from dokimi.repos import SourceError, WorkTree, open_source
     from dokimi.repos.source import SourceArgumentError
 
     cache_dir = cache_dir_from_args(args)  # before the handlers below: InputError is a ValueError
     try:
-        return open_source(source, cache_dir)
+        tree = open_source(source, cache_dir)
+        if isinstance(tree, WorkTree):
+            tree.files()  # a working tree git cannot list (no git on PATH, #1953) is refused here, for every command
+        return tree
     except SourceArgumentError as exc:
         raise InputError(str(exc)) from exc
     except (SourceError, OSError, ValueError) as exc:  # a cache dir that cannot be made, or git output that is not UTF-8
@@ -81,7 +100,8 @@ def cmd_repo_validate(args: argparse.Namespace) -> None:
         reason = None if not failed else (f"{len(report.errors)} error(s)" if not report.ok
                                           else f"{len(report.warnings)} warning(s) under --fail-on warn")
         findings = [cli_output.finding("error", "validate-error", str(e), manifest.path) for e in report.errors]
-        findings += [cli_output.finding("warn", "validate-warning", str(w), manifest.path) for w in report.warnings]
+        level = "error" if args.fail_on == "warn" else "warn"  # under --fail-on warn the gate counts each warning
+        findings += [cli_output.finding(level, "validate-warning", str(w), manifest.path) for w in report.warnings]
         verdict = None if failed else "pass"  # the error gate has no flag to turn it off: a run that did not fail passed
         cli_output.emit_leaf("eval check", report.to_dict(), status="failed" if failed else "complete",
                              verdict=verdict, reason=reason,
@@ -115,8 +135,9 @@ def _read_static(path: str) -> Any:
 
 def cmd_repo_scan(args: argparse.Namespace) -> None:
     """L0: check every mechanically checkable claim in the guidance against the same tree."""
-    from dokimi.commands.repo_scan import baseline_from, scan_subjects
-    from dokimi.repos.l0.config import new_failures
+    from dokimi.commands.repo_scan import (grading_inputs, read_baseline, refuse_run_files, scan_artifacts,
+                                           scan_failed, scan_into, scan_subjects, scan_written)
+    from dokimi.repos.l0.config import apply_baseline
     from dokimi.artifacts import save_artifact, stamp
     from dokimi.repos.l0 import scan_repo
     from dokimi.repos.l0.typecheck import TypecheckError
@@ -125,16 +146,24 @@ def cmd_repo_scan(args: argparse.Namespace) -> None:
     manifest = _manifest_or_exit(tree, args, guidance_default=True, also_usage=(OSError,))
     static = _read_static(args.static) if args.static else None
     check = typecheck_or_exit(args)
-    try:
-        loaded, not_counted = loaded_with_default(tree, manifest)
-        manifest_files = _manifest_file_in_tree(tree, args) if args.manifest_file else None
+    base = read_baseline(args)  # before the scan: a bad file is exit 2 with no run directory made
+    refuse_run_files(args)
+    manifest_files = _manifest_file_in_tree(tree, args) if args.manifest_file else None
+    loaded, not_counted = loaded_with_default(tree, manifest)  # before the run: its plan pins these files too
+
+    def scan() -> dict:
         payload = scan_repo(tree, manifest, static, typecheck=check, also=loaded, not_counted=not_counted,
                             manifest_files=manifest_files)
+        if base is not None:  # before --out is written: the report holds the annotations, --out may be the baseline
+            apply_baseline(payload, *base)
+        return payload
+
+    try:
+        payload, saved = scan_into(args, tree, manifest, loaded, scan, grading_inputs(static, check, base))
     except TypecheckError as exc:
         print(f"✗ repo scan --typecheck: {exc}", file=sys.stderr)  # the error says whether the tool or the interpreter
         sys.exit(EXIT_USAGE)
-    baseline_from(args, payload)  # before --out is written: the report holds the annotations, --out may be the baseline
-    if args.out:
+    if args.out:  # with --out-dir, a copy written once the run has ended
         try:
             save_artifact("repo_readiness", payload, Path(args.out))
         except OSError as exc:
@@ -146,18 +175,22 @@ def cmd_repo_scan(args: argparse.Namespace) -> None:
         print(f"✗ --static output not merged: {problem}", file=sys.stderr)
     gate = args.fail_on == "fail"
     if args.json:
-        failed = bool(gate and (new_failures(payload) or payload["incomplete"]) or static_errors)
+        failed = scan_failed(payload, gate)
         passed = "pass" if gate and not failed else None  # a scan without the gate stays report only
         cli_output.emit_leaf("repo scan", stamp("repo_readiness", dict(payload)),
                              status="failed" if failed else "complete",
                              reason=scan_reason(payload, static_errors, gate) if failed else None,
                              next_steps=[] if failed else [_budget_step(args)],
                              verdict=passed,
-                             subjects=scan_subjects(payload, manifest_files, tree.files(), verdict=passed),
+                             subjects=scan_subjects(payload, manifest_files, tree.files(), verdict=passed, gate=gate),
                              summary={"claims": dict(payload["counts"]), "files": len(payload["files"]),
-                                      "adapters": ", ".join(payload.get("adapters") or []) or "none"})
+                                      **({"also_scan_files": len(payload["also_scan_files"])}
+                                         if payload.get("also_scan_files") else {}),
+                                      "adapters": ", ".join(payload.get("adapters") or []) or "none",
+                                      **settings_summary(payload.get("scan_config"))},
+                             artifacts=scan_artifacts(args, saved))
     else:
-        print_scan_text(manifest, payload, args.out)
+        print_scan_text(manifest, payload, scan_written(args, saved))
     scan_gate(payload, gate)  # runs first: an invalid --static still gets the incomplete reason
     if static_errors:
         sys.exit(EXIT_FAILURE)
@@ -224,8 +257,13 @@ def cmd_repo_inspect(args: argparse.Namespace) -> None:
                              if failed else None,
                              next_steps=[] if failed else [_budget_step(args)])
     else:
+        from dokimi.repos.instruction_rules import is_skill_reference
+
         roots = sum(i["scope"] == "root" for i in payload["instructions"])
-        print(f"{payload['repo']['tree']}: {len(payload['instructions'])} instruction files ({roots} root), "
+        files = [i for i in payload["instructions"] if not is_skill_reference(i)]
+        extra = len(payload["instructions"]) - len(files)
+        more = f", plus {extra} skill reference file{'s' * (extra != 1)}" if extra else ""
+        print(f"{payload['repo']['tree']}: {len(files)} instruction files ({roots} root){more}, "
               f"{len(payload['checks'])} check surfaces, risk {payload['risk']}")
         for kind in ("build", "test", "lint", "typecheck"):
             found = [x for x in payload["checks"] if x["kind"] == kind]
@@ -307,17 +345,11 @@ def cmd_repo_budget(args: argparse.Namespace) -> None:
         sys.exit(EXIT_FAILURE)
 
 
-# The guidance `scan` and `reach` check in a repository that has no manifest yet.
-DEFAULT_GUIDANCE_GLOBS = (
-    "**/AGENTS.md", "**/CLAUDE.md", ".github/copilot-instructions.md", ".github/instructions/*.md",
-)
-
-
 def manifest_for_tree(tree, args: argparse.Namespace, *, guidance_default: bool = False):
     """The manifest from the tree, or from --manifest-file for a repository not aligned yet.
 
     With ``guidance_default`` (the commands that only read guidance), a tree with neither
-    falls back to a guidance-only manifest over :data:`DEFAULT_GUIDANCE_GLOBS`, said on
+    falls back to a guidance-only manifest with ``guidance: {instructions: all}``, said on
     stderr, so a first scan needs no manifest written by hand.
     """
     import yaml
@@ -331,12 +363,11 @@ def manifest_for_tree(tree, args: argparse.Namespace, *, guidance_default: bool 
     path = args.manifest or DEFAULT_MANIFEST_PATH
     if not args.manifest_file:
         if guidance_default and args.manifest is None and not tree.is_file(path) and path not in tree.files():
-            print(f"note: no {path} in {tree.label}; checking the default guidance "
-                  f"globs {', '.join(DEFAULT_GUIDANCE_GLOBS)} (pass --manifest-file to choose)",
-                  file=sys.stderr)
+            print(f"note: no {path} in {tree.label}; checking the default guidance: every instruction "
+                  "file repo inspect lists (pass --manifest-file to choose)", file=sys.stderr)
             return parse_manifest({
                 "schema": "repo_manifest.v1", "id": _manifest_id(tree.label),
-                "guidance": {"globs": list(DEFAULT_GUIDANCE_GLOBS)},
+                "guidance": {"instructions": "all"},
             }, "<default>")
         return load_manifest(tree, path)
     try:
@@ -451,8 +482,8 @@ def register(sub, positive_int, eval_sub) -> None:
     scan_p.add_argument("--manifest", default=None,
                         help="Manifest path relative to the repository root (default: "
                         ".agent-eval/repo-eval.yaml). With this flag, --manifest-file and the default path "
-                        "all absent, the default guidance globs (AGENTS.md, CLAUDE.md, Copilot instructions) "
-                        "are checked")
+                        "all absent, every instruction file `repo inspect` lists (AGENTS.md, CLAUDE.md, GEMINI.md, "
+                        "Copilot, Cursor, ...) is checked")
     scan_p.add_argument("--manifest-file", default=None, dest="manifest_file",
                         help="Read the manifest from this local file instead of from the tree, as if it were "
                         "at --manifest (for a repository that has not added it yet)")
@@ -472,12 +503,17 @@ def register(sub, positive_int, eval_sub) -> None:
     scan_p.add_argument("--python-env", default=None, dest="python_env", metavar="PYTHON",
                         help="The repository's interpreter (a venv with its pinned dependencies installed); the fences "
                         "are checked against its site-packages. Needs --typecheck")
-    scan_p.add_argument("--out", default=None, help="Write the repo_readiness.v1 report to this file")
+    scan_p.add_argument("--out", default=None,
+                        help="Write the repo_readiness.v1 report to this file (with --out-dir, a copy of it)")
+    cli_flags.add(scan_p, "output", "--out-dir", default=None, dest="out_dir", metavar="DIR",
+                  help="Run in this new run directory: run.json, plan.v1, result.v1 and repo_readiness.v1.json "
+                       "(docs/run-directories.md)")
     scan_p.add_argument("--json", action="store_true", help="Print cli_output.v1 on stdout (the full report under data)")
     scan_p.add_argument("--baseline", default=None, metavar="baseline:NAME|FILE",
                         help="An earlier repo_readiness.v1 report (--out), or baseline:NAME for the one of the run "
                         "a runs baseline points to: --fail-on fail then fails only on a claim that report does "
-                        "not also fail")
+                        "not also fail, and counts a claim that report resolved and that is unresolved now "
+                        "(a renamed or deleted file or directory) as a new failure")
     cli_flags.add(scan_p, "fail_on", "--fail-on", choices=("fail",), default=None,
                   help="fail: exit 1 when any claim fails, an also_scan file is missing, a guidance file "
                   "or Bazel build input cannot be read, or no guidance file matched (for a CI gate)")

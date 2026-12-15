@@ -14,7 +14,8 @@ import pytest
 import yaml
 
 from dokimi.repos.container import CONTENT_DIR, HARNESS_DIR, RUN_DIR, SOURCE_DIR, WORKSPACE
-from dokimi.repos.report import format_report, summarize, wilson
+from dokimi.eval.binary_stats import wilson_interval
+from dokimi.repos.report import format_report, summarize
 from dokimi.model_names import same_model
 from repo_eval_fixture import FakeRunner, cli_parser, fake_harness, git, make_repo
 
@@ -461,10 +462,10 @@ def test_a_batch_keeps_its_eval_tree(setup, capsys):
 
 
 def test_wilson_interval():
-    assert wilson(0, 0) == (0.0, 1.0)
-    lo, hi = wilson(3, 3)
+    assert wilson_interval(0, 0) == (0.0, 1.0)
+    lo, hi = wilson_interval(3, 3)
     assert hi == 1.0 and 0.4 < lo < 0.5
-    lo, hi = wilson(5, 10)
+    lo, hi = wilson_interval(5, 10)
     assert lo < 0.5 < hi and round(lo + hi, 3) == 1.0
 
 
@@ -768,19 +769,6 @@ def test_an_agent_that_makes_git_read_only_fails_its_cell_and_a_forced_rerun_cle
 
 
 @posix_only
-def test_rmtree_clears_directories_an_agent_made_read_only(tmp_path):
-    from dokimi.repos.runner import _rmtree
-
-    deep = tmp_path / "rd/workspace/.git/objects"
-    deep.mkdir(parents=True)
-    (deep / "x").write_text("x")
-    for d in (deep, deep.parent, tmp_path / "rd/workspace"):
-        d.chmod(0o555)
-    _rmtree(tmp_path / "rd")
-    assert not (tmp_path / "rd").exists()
-
-
-@posix_only
 def test_a_grader_that_makes_the_run_dir_read_only_still_gets_a_result(setup, capsys):
     runner = setup["runner"]
     first_run = runner.run
@@ -912,29 +900,25 @@ def test_a_task_json_the_pin_cannot_read_pins_the_graders_and_a_non_object_one_d
     assert ("graders" in json.loads((setup["out"] / "b1/_eval/batch.json").read_text())) is pinned
 
 
-@pytest.mark.parametrize("text", ["{", "[]", '"pin"', pytest.param("[" * 100000, id="deep")])
-def test_a_batch_whose_pin_is_unreadable_exits_1_naming_the_file(setup, capsys, text):
-    _run(setup, "--arm", "guidance:raw", "--task", "fix_add")
-    (setup["out"] / "b1/_eval/batch.json").write_text(text)
-    capsys.readouterr()
-    with pytest.raises(SystemExit) as exc:
-        _run(setup, "--arm", "guidance:none", "--task", "fix_add")
-    assert exc.value.code == 1
-    err = capsys.readouterr().err
-    assert err.startswith("✗ ") and str(Path("_eval") / "batch.json") in err and "use another --name" in err
-
-
-def test_a_batch_whose_pin_is_a_directory_exits_1_naming_the_file(setup, capsys):
+def test_a_batch_whose_pin_is_unreadable_exits_1_naming_the_file(setup, capsys):
+    # one batch for every input: a refused run leaves the batch as it was; the last pin is a directory
     _run(setup, "--arm", "guidance:raw", "--task", "fix_add")
     pin = setup["out"] / "b1/_eval/batch.json"
-    pin.unlink()
-    pin.mkdir()
-    capsys.readouterr()
-    with pytest.raises(SystemExit) as exc:
-        _run(setup, "--arm", "guidance:none", "--task", "fix_add")
-    assert exc.value.code == 1
-    err = capsys.readouterr().err
-    assert err.startswith("✗ ") and str(Path("_eval") / "batch.json") in err and "use another --name" in err
+    for text in ["{", "[]", '"pin"', "[" * 100000, None]:
+        if text is None:
+            pin.unlink()
+            pin.mkdir()
+        else:
+            pin.write_text(text)
+        what = "a directory" if text is None else repr(text[:20])
+        capsys.readouterr()
+        with pytest.raises(SystemExit) as exc:
+            _run(setup, "--arm", "guidance:none", "--task", "fix_add")
+            pytest.fail(f"{what}: the run was not refused")
+        assert exc.value.code == 1, what
+        err = capsys.readouterr().err
+        assert err.startswith("✗ ") and str(Path("_eval") / "batch.json") in err and "use another --name" in err, \
+            f"{what}: {err}"
 
 
 def test_graders_digest_follows_the_grader_sources(tmp_path, monkeypatch):

@@ -38,6 +38,8 @@ dependencies = [
   # The reference `regex` check runs with a timeout, which `re` lacks.
   "regex>=2024.11.6",
   "markdown-it-py>=4.2,<5",
+  "Pygments>=2.17,<3",
+  "tomli-w>=1.2,<2",
 ]
 
 [project.optional-dependencies]
@@ -74,6 +76,8 @@ ragas = [
 ocr = ["docling>=2.0"]
 mcp = ["mcp>=1.0"]
 embeddings = ["sentence-transformers>=2.2"]
+# `skill propose` supplies its own reflection model to GEPA's core API.
+gepa = ["gepa==0.1.4"]
 # Optional baseline arm for `eval judge validate --scorer typed:...`; floor = measured version
 # (the adapter needs `predict(max_len=)` and `usage.truncated` / `usage.state_tokens_dropped`).
 typed-scorer = ["laya>=0.3.24", "torch>=2.0"]
@@ -102,6 +106,7 @@ dokimi = [
   "runner/spec.schema.json",
   "schemas/*.json",
   "repos/profiles/*.yaml",
+  "repos/vendor_rules/packs/*.yaml",
   "repos/conformance_profiles/*.yaml",
   "repos/skill_fixtures.yaml",
   "repos/support/*.py",
@@ -149,7 +154,7 @@ optional_dependencies_dev_groups = ["dev"]
 [tool.deptry.per_rule_ignores]
 # Sibling imports: audit_mocks (by audit_test_quality.py), check_growth (by check_duplicates.py), _git_z
 # (the check scripts), and the grid in tests/ that refresh_docker_run_golden.py imports.
-DEP001 = ["audit_mocks", "check_growth", "test_docker_run_argv_differential", "_git_z"]
+DEP001 = ["audit_mocks", "check_growth", "test_docker_run_argv_differential", "_git_z", "ratchet_common"]
 # Declared only to cap the version ragas resolves (see the comment in the ragas extra).
 DEP002 = ["langchain-community"]
 # repos/graders/typecheck.py imports mypy inside the grading image, where it is installed
@@ -251,6 +256,9 @@ addopts = ["--allow-hosts=127.0.0.1,::1"]
 # threads it started are doing. Without SIGALRM (Windows) it falls back to
 # thread, which dumps the stacks and ends the whole run.
 timeout = 60
+# A test still running after 120 s dumps every thread's stack, so a hang the
+# timeout cannot break (a call blocked in C, a longer own timeout) names its test (#1596).
+faulthandler_timeout = 120
 # A warning is a failure: deprecations surface when they appear, not when the
 # removal breaks the suite, and an unclosed file or socket is a ResourceWarning.
 # A third-party warning gets a narrow ignore (module, category, message) with

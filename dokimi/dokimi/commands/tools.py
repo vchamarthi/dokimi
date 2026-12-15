@@ -6,9 +6,7 @@
 from __future__ import annotations
 
 import argparse
-import errno
 import json
-import os
 import sys
 import time
 from dataclasses import dataclass, field
@@ -22,6 +20,8 @@ from dokimi.cli_types import positive_usd
 from dokimi.defaults import DEFAULT_ANSWER_PROVIDER
 from dokimi.exit_codes import EXIT_FAILURE, EXIT_INCONCLUSIVE, EXIT_USAGE
 from dokimi.files import InputError, read_json_input
+
+from ._output import check_artifact_output as _check_out_json_writable
 
 PROVIDERS = list(API_PROVIDERS)  # tool calling: no CLI backend
 #: Where the artifact goes without --out or --out-dir.
@@ -130,30 +130,6 @@ def _write_items(path: str, items: list) -> None:
         Path(path).write_text(checked_json_text(json.dumps(items, indent=1)), encoding="utf-8", errors="replace")
     except (OSError, ValueError) as exc:  # a ValueError is two equal keys once read back (#1163)
         raise InputError(f"cannot write --items-out {path}: {exc}") from exc
-
-
-def _check_out_json_writable(path: str) -> None:
-    """Exit 2 before any probe call when a save to ``path`` would fail, probed with a temp file that is removed."""
-    from dokimi.artifacts import _write_target
-    from dokimi.atomic_write import publishes_by_rename, tmp_sibling
-
-    target = Path(path)
-    try:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        resolved = _write_target(target)
-        if resolved.is_dir():
-            raise IsADirectoryError(errno.EISDIR, "Is a directory", path)
-        if not publishes_by_rename(resolved, replace_read_only=True):
-            # The save writes this file in place, as it writes a file in a read-only directory: the file must take a write.
-            if not os.access(resolved, os.W_OK):
-                raise PermissionError(errno.EACCES, "Permission denied", path)
-            return
-        tmp = tmp_sibling(resolved)  # the save's tmp name
-        with tmp.open("xb"):
-            pass
-        tmp.unlink()
-    except (OSError, ValueError) as exc:
-        raise InputError(f"cannot write {path}: {exc}") from exc
 
 
 def _preference(args: argparse.Namespace) -> _PreferenceResult:
@@ -328,8 +304,10 @@ def _emit_preference(args: argparse.Namespace, result: _PreferenceResult) -> Non
     error = None
     if result.exit_code == EXIT_USAGE and result.reason is not None:
         error = cli_output.error_object("input", result.reason)
+    # A refused path after the calls exits 2 from here, so its document names the help step itself (#94 F2).
+    next_steps = cli_output.input_help_steps(cli_output.input_help_argv(args)) if error is not None else None
     cli_output.emit_leaf(kind, result.payload, status=status, reason=result.reason, error=error,
-                         cost=cost, limits=limits, artifacts=result.artifacts or None)
+                         cost=cost, limits=limits, artifacts=result.artifacts or None, next_steps=next_steps)
 
 
 def cmd_tools_preference(args: argparse.Namespace) -> None:
@@ -349,27 +327,13 @@ def _refuse_files_in_a_run(args: argparse.Namespace) -> None:
     """With --out-dir, before anything is written: the directory must be new or empty, and --out and --items-out
     are files outside every run directory: in this run's or in one holding a ``run.json`` they could replace
     its run.json, plan or result, and a parent of the run directory becomes a directory (docs/run-directories.md)."""
-    from dokimi.runs.rundir import in_a_run, refuse_taken
+    from dokimi.runs.rundir import refuse_copies, refuse_taken
 
     if args.out_dir is None:
         return
     if not args.dry_run:
         refuse_taken(Path(args.out_dir))
-    for flag, path in (("--out", args.out_json), ("--items-out", args.items_out)):
-        if path is None:
-            continue
-        try:
-            inside = in_a_run(Path(path), Path(args.out_dir))
-            holds = Path(args.out_dir).resolve().is_relative_to(Path(path).resolve())
-        # A symlink loop raises RuntimeError before Python 3.13.
-        except (OSError, RuntimeError) as exc:
-            raise InputError(f"cannot resolve {flag} {path}: {exc}") from exc
-        if inside:
-            raise InputError(f"{flag} {path} is in a run directory, where it could replace the run's own files: "
-                             "give a file outside every run directory (docs/run-directories.md)")
-        if holds:
-            raise InputError(f"{flag} {path} holds the run directory {args.out_dir}, which the run makes a directory: "
-                             "give a file outside every run directory (docs/run-directories.md)")
+    refuse_copies(Path(args.out_dir), [("--out", args.out_json), ("--items-out", args.items_out)])
 
 
 def register(sub: argparse._SubParsersAction, positive_int) -> None:

@@ -15,10 +15,11 @@ from pathlib import Path
 import pytest
 
 from dokimi.artifacts import load_artifact
-from dokimi.cli import build_parser
+from dokimi.commands._shared import print_scan_text
 from dokimi.repos import parse_manifest
 from dokimi.repos.l0 import branches, scan_repo
 from dokimi.repos.source import READ_MANY_LIMIT, GitTree, WorkTree
+from repo_eval_fixture import cli_parser
 from tests.growth_timing import GROWTH_LIMIT, growth
 
 MANIFEST = {
@@ -234,14 +235,14 @@ def test_scan_command_writes_a_valid_artifact(toy, tmp_path, capsys):
     manifest_file.write_text(json.dumps(MANIFEST), encoding="utf-8")
     out = tmp_path / "readiness.json"
     argv = ["repo", "scan", f"{root}@{sha}", "--manifest-file", str(manifest_file), "--out", str(out)]
-    args = build_parser().parse_args(argv)
+    args = cli_parser().parse_args(argv)
     args.func(args)
     printed = capsys.readouterr().out
-    assert "toy: 2 guidance files" in printed and "FAIL AGENTS.md:" in printed
+    assert "toy: 1 guidance file and 1 also_scan doc in " in printed and "FAIL AGENTS.md:" in printed
     data = load_artifact("repo_readiness", out)
     assert data["schema_version"] == "repo_readiness.v1" and data["repo"]["sha"] == sha
 
-    args = build_parser().parse_args(argv + ["--fail-on", "fail"])
+    args = cli_parser().parse_args(argv + ["--fail-on", "fail"])
     with pytest.raises(SystemExit) as exc:
         args.func(args)
     assert exc.value.code == 1
@@ -261,7 +262,7 @@ def test_fail_on_fail_follows_the_result_not_the_flag(tmp_path, capsys, files, e
     sha = _repo(root, files)
     manifest_file = tmp_path / "m.json"
     manifest_file.write_text(json.dumps(MANIFEST), encoding="utf-8")
-    args = build_parser().parse_args(["repo", "scan", f"{root}@{sha}", "--manifest-file", str(manifest_file),
+    args = cli_parser().parse_args(["repo", "scan", f"{root}@{sha}", "--manifest-file", str(manifest_file),
                                       "--fail-on", "fail"])
     if err:
         with pytest.raises(SystemExit) as exc:
@@ -285,7 +286,7 @@ def _scan_argv(tmp_path: Path, files: dict[str, str]) -> list[str]:
 
 
 def _exit_code(argv: list[str]) -> int | str | None:
-    args = build_parser().parse_args(argv)
+    args = cli_parser().parse_args(argv)
     try:
         args.func(args)
     except SystemExit as exc:
@@ -305,7 +306,7 @@ def test_a_missing_also_scan_file_is_named_as_the_cause(tmp_path, capsys):
     captured = capsys.readouterr()
     assert captured.err == ""  # without --fail-on fail the reason is only in the summary
     lines = captured.out.splitlines()
-    assert lines[1:5] == ["  claims: 0 (ok 0, unresolved 0, fail 0)", f"  warning: {NO_CLAUDE}",
+    assert lines[1:6] == ["  claims: 0 (ok 0, unresolved 0, fail 0)", "  settings: none (defaults)", f"  warning: {NO_CLAUDE}",
                           f"  warning: {reason}", f"  incomplete: {reason} (repo scan --fail-on fail exits 1)"]
     data = load_artifact("repo_readiness", out)
     assert data["warnings"] == [NO_CLAUDE, reason]
@@ -337,6 +338,71 @@ def test_a_glob_that_matches_nothing_alone_keeps_the_scan_complete(tmp_path, cap
     data = load_artifact("repo_readiness", out)
     assert data["warnings"] == [NO_CLAUDE]
     assert data["incomplete"] is False and data["incomplete_reasons"] == []
+
+
+COUNT_FILES = {"AGENTS.md": CLEAN, "CONTRIBUTING.md": CLEAN, "ci/README.md": CLEAN}
+
+
+def _count_argv(tmp_path: Path, globs: list[str], also_scan: list[str]) -> list[str]:
+    """`repo scan` of ``COUNT_FILES`` with the given guidance globs and ``also_scan`` entries (#1876)."""
+    root = tmp_path / "r"
+    sha = _repo(root, COUNT_FILES)
+    manifest_file = tmp_path / "m.json"
+    manifest = dict(MANIFEST, id="count-repro", guidance={"globs": globs, "also_scan": also_scan})
+    manifest_file.write_text(json.dumps(manifest), encoding="utf-8")
+    return ["repo", "scan", f"{root}@{sha}", "--manifest-file", str(manifest_file)]
+
+
+@pytest.mark.parametrize("globs, also_scan, counts", [
+    (["AGENTS.md"], ["CONTRIBUTING.md", "ci/README.md"], "1 guidance file and 2 also_scan docs"),
+    (["AGENTS.md"], ["CONTRIBUTING.md"], "1 guidance file and 1 also_scan doc"),
+    (["AGENTS.md", "CONTRIBUTING.md"], [], "2 guidance files"),
+    (["NOPE.md"], ["CONTRIBUTING.md"], "0 guidance files and 1 also_scan doc"),
+    (["*.md"], ["CONTRIBUTING.md"], "2 guidance files"),  # a file both match is guidance, counted once
+])
+def test_the_first_line_of_a_scan_counts_guidance_files_and_also_scan_docs_apart(tmp_path, capsys, globs, also_scan, counts):
+    assert _exit_code(_count_argv(tmp_path, globs, also_scan)) is None
+    assert capsys.readouterr().out.splitlines()[0].startswith(f"count-repro: {counts} in ")
+
+
+def test_files_lists_every_file_read_and_also_scan_files_the_docs_among_them(tmp_path, capsys):
+    argv = _count_argv(tmp_path, ["AGENTS.md"], ["CONTRIBUTING.md", "ci/README.md"])
+    out = tmp_path / "readiness.json"
+    assert _exit_code(argv + ["--out", str(out)]) is None
+    capsys.readouterr()
+    data = load_artifact("repo_readiness", out)
+    assert data["files"] == ["AGENTS.md", "CONTRIBUTING.md", "ci/README.md"]
+    assert data["also_scan_files"] == ["CONTRIBUTING.md", "ci/README.md"]
+
+    assert _exit_code(argv + ["--json"]) is None
+    summary = json.loads(capsys.readouterr().out)["summary"]
+    assert (summary["files"], summary["also_scan_files"]) == (3, 2)
+
+
+def test_the_json_summary_has_no_also_scan_files_fact_without_docs(tmp_path, capsys):
+    assert _exit_code(_count_argv(tmp_path, ["AGENTS.md", "CONTRIBUTING.md"], []) + ["--json"]) is None
+    summary = json.loads(capsys.readouterr().out)["summary"]
+    assert summary["files"] == 2 and "also_scan_files" not in summary
+
+
+def test_a_file_named_by_also_is_guidance_even_when_also_scan_matches_it(toy):
+    root, sha = toy
+    manifest = parse_manifest(dict(MANIFEST, guidance={"globs": ["NOPE.md"], "also_scan": ["CONTRIBUTING.md"]}))
+    tree = GitTree(root / ".git", sha)
+    payload = scan_repo(tree, manifest, also=("CONTRIBUTING.md",))
+    assert (payload["files"], payload["also_scan_files"]) == (["CONTRIBUTING.md"], [])
+    payload = scan_repo(tree, manifest, also=("AGENTS.md",))
+    assert (payload["files"], payload["also_scan_files"]) == (["AGENTS.md", "CONTRIBUTING.md"], ["CONTRIBUTING.md"])
+
+
+def test_a_report_without_also_scan_files_prints_every_file_as_guidance(toy, capsys):
+    root, sha = toy
+    manifest = parse_manifest(MANIFEST)
+    payload = scan_repo(GitTree(root / ".git", sha), manifest)
+    assert payload["also_scan_files"] == ["CONTRIBUTING.md"]
+    del payload["also_scan_files"]
+    print_scan_text(manifest, payload, [])
+    assert capsys.readouterr().out.startswith("toy: 2 guidance files in ")
 
 
 def _pre_commit(args: str, hook: str = "no-commit-to-branch") -> dict[str, str]:

@@ -102,8 +102,9 @@ def test_a_role_that_made_no_call_adds_nothing_to_the_roll_up():
 def _judge(*rows: object, redrawn: int = 0) -> Judge:
     judge = Judge(model="m", provider="openai")
     for row in rows:
-        judge._accumulate_usage(row)
-    judge._redrawn_judgements = redrawn
+        judge.usage.add(row)
+    for _ in range(redrawn):
+        judge.usage.note_redraw()
     return judge
 
 
@@ -159,7 +160,7 @@ def test_the_arm_cost_summary_sums_every_field():
         {"question_id": "no-metrics", "arms": {"skill": {"answer": "a"}}},
     ]
     assert cost_summary(rows) == {"skill": {
-        "n": 2, "total_cost_usd": 0.5, "cost_known_n": 3, "total_llm_calls": 3,
+        "n": 2, "total_cost_usd": 0.5, "cost_known_n": 3, "total_llm_calls": 3, "replayed_calls": 0,
         "prompt_tokens": 20, "completion_tokens": 4, "total_tokens": 24,
         "mean_latency_sec": 1.5, "mean_ttft_sec": 0.5, "cache_hit_ratio": 0.2,
     }}

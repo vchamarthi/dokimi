@@ -14,7 +14,11 @@ code.
 
 ## Start here
 
-- [Installation and route selection](start/README.md).
+- [Installation](installation.md).
+- [System requirements](system-requirements.md).
+- [Troubleshooting](troubleshooting.md).
+- [FAQ](faq.md).
+- [Choose a guide](start/README.md).
 - [Skill authors and reviewers](start/skills.md).
 - [Repository maintainers](start/repositories.md).
 - [Evaluators and researchers](start/experiments.md).
@@ -94,6 +98,7 @@ The [feature tree](features/README.md) links to the illustrated feature cards, g
 - [coding-harnesses.md](coding-harnesses.md) — run executable coding tasks
   through Codex, Claude Code, or terminal-bench/Harbor harnesses and compare
   verifier pass rate against a baseline.
+- [AI-Ready scorecards](ai-ready-scorecards.md) — build a release badge from saved evidence.
 - [Delivery contracts and AX replay](delivery.md) — validate a binary-only RC and compare saved source snapshots.
 - [product-experiment-replay.md](product-experiment-replay.md) — replay a frozen product experiment and its verifier evidence
 - [knowledge-runs.md](knowledge-runs.md) — ask one question set of one agent
@@ -126,8 +131,8 @@ The [feature tree](features/README.md) links to the illustrated feature cards, g
 
 ## Content novelty
 
-- [skill-novelty.md](skill-novelty.md) — what a skill *adds* to a given model
-  rather than what it scores: the added/redundant/degraded/still-missing 2×2 per
+- [skill-novelty.md](skill-novelty.md) — what a skill or text file adds to a given model.
+  See the added/redundant/degraded/still-missing 2×2 per
   knowledge atom, span/topic/term attribution with colour legend, and
   five-axis shortening. Authoring tool, usable standalone.
 - [skill-novelty-walkthrough.md](skill-novelty-walkthrough.md) — the authoring path in
@@ -188,6 +193,8 @@ The [feature tree](features/README.md) links to the illustrated feature cards, g
 
 - [architecture.md](architecture.md) — module map and data flow across the
   static, LLM, and executable-task tracks.
+- Model checking and implementation tests for evaluation workflows.
+  [TLA+ models](formal-model.md)
 - [contributing-metric.md](contributing-metric.md) — add a new static
   documentation metric (module + spec + tests + docs).
 - [contributing-terminal-bench-task.md](contributing-terminal-bench-task.md)

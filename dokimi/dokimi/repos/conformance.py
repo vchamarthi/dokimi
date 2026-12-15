@@ -98,10 +98,25 @@ def load_expectations(path: Path) -> dict[str, Any]:
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
     except (OSError, ValueError, yaml.YAMLError, RecursionError) as exc:  # RecursionError: deep nesting
         raise ConformanceError(f"{path}: {exc}") from exc
+    if isinstance(data, dict) and data.pop("vendor_rulebook", False) is True:
+        _include_vendor_expectations(data, path)
     errors = schema_errors(SCHEMA_EXPECTATIONS, data)
     if errors:
         raise ConformanceError(f"{path}: " + "; ".join(errors))
     return data
+
+
+def _include_vendor_expectations(data: dict, path: Path) -> None:
+    from .vendor_rules import rules
+
+    errors = schema_errors(SCHEMA_EXPECTATIONS, data)
+    if errors:
+        raise ConformanceError(f"{path}: " + "; ".join(errors))
+    for rule in rules():
+        for case, expectations in rule.data.get("reach", {}).items():
+            if case not in data["cases"]:
+                raise ConformanceError(f"{path}: missing fixture summary for {case}")
+            data["cases"][case][rule.vendor] = expectations
 
 
 def expectations_digest(expect: Mapping[str, Any]) -> str:
@@ -384,7 +399,7 @@ def render_markdown(matrix: Mapping[str, Any], summaries: Mapping[str, str] | No
     lines = [
         "# Reach matrix", "",
         f"Generated {matrix['generated_at']}. Observed states are what each run's model reported seeing "
-        "(`repo reach`); documented states are the vendor documentation's, in `data/reach-conformance/expectations.yaml`.",
+        "(`repo reach`); documented states come from the conformance expectations (the bundled fixtures use vendor packs).",
         "",
         f"Cells: {counts['agrees']} agree with the documentation, {counts['disagrees']} disagree, "
         f"{counts['inconclusive']} inconclusive, {counts['no_claim']} with no documented claim, "

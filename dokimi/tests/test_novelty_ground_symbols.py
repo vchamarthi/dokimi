@@ -168,6 +168,25 @@ def test_a_header_glob_expands_to_sorted_files_and_a_pattern_matching_none_is_re
         symbols_check(["cblas_"], [str(tmp_path / "nowhere" / "*.h")], [])
 
 
+@pytest.mark.parametrize("kind, flag, other", [("header", "--header", "--shared-lib"),
+                                               ("shared-lib", "--shared-lib", "--library")])
+def test_a_pattern_error_names_the_flag_the_command_has(tmp_path, monkeypatch, kind, flag, other):
+    pattern = str(tmp_path / "nowhere" / "*.x")
+    inputs = ([pattern], []) if kind == "header" else ([], [pattern])
+    with pytest.raises(InputError, match="matches no file") as missing:
+        symbols_check(["cblas_"], *inputs)
+    assert str(missing.value).startswith(f"{flag} ")
+    assert other not in str(missing.value)
+
+    def denied(_pattern):
+        raise PermissionError(13, "Permission denied", "locked")
+    monkeypatch.setattr(symbols, "expand", denied)
+    with pytest.raises(InputError, match="cannot list the directory") as unlistable:
+        symbols_check(["cblas_"], *inputs)
+    assert str(unlistable.value).startswith(f"{flag} ")
+    assert other not in str(unlistable.value)
+
+
 def test_a_header_set_with_no_prefixed_name_is_refused_so_nothing_is_vetoed_by_mistake(tmp_path):
     with pytest.raises(InputError, match="no name with the prefix"):
         symbols_check(["mkl_"], [str(_headers(tmp_path, lapacke=None) / "cblas.h")], [])
@@ -266,11 +285,11 @@ def test_novelty_ground_refuses_symbol_flags_that_do_not_go_together(tmp_path, k
 def test_the_shared_library_flag_is_shared_lib_and_library_is_refused():
     from dokimi import cli
     parser = cli.build_parser()
-    args = parser.parse_args(["skill", "novelty", "ground", "--atoms", "a.json", "--shared-lib", "libx.so",
+    args = parser.parse_args(["content", "novelty", "ground", "--atoms", "a.json", "--shared-lib", "libx.so",
                               "--prefix", "cblas_"])
     assert args.shared_lib == ["libx.so"]
     with pytest.raises(SystemExit):
-        parser.parse_args(["skill", "novelty", "ground", "--atoms", "a.json", "--library", "libx.so",
+        parser.parse_args(["content", "novelty", "ground", "--atoms", "a.json", "--library", "libx.so",
                            "--prefix", "cblas_"])
 
 

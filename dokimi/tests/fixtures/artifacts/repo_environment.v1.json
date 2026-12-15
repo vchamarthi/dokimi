@@ -30,7 +30,8 @@
         "windsurf",
         "cline",
         "generic",
-        "claude-code"
+        "kiro",
+        "junie"
       ],
       "scope": "root",
       "activation": "always",

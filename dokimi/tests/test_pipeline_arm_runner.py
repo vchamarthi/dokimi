@@ -18,7 +18,9 @@ from dokimi.artifacts import ENVELOPE_KEYS
 from dokimi.commands.arms import _Partial, pipeline_checkpoint
 from dokimi.eval import arm_runner as arm_runner_mod
 from dokimi.eval.arms_adapter import to_binary
+from dokimi.orchestrator import arm_answering as arm_answering_mod
 from dokimi.orchestrator import pipeline as pipeline_mod
+from dokimi.orchestrator.pipeline_settings import EvaluationSettings
 from dokimi.records import load
 from tests.answering_stack_parity import (
     JUDGE_MODEL, JUDGE_PROVIDER, PRODUCT, QUESTIONS, run_stack_a, run_stack_p,
@@ -49,8 +51,8 @@ def _sources(monkeypatch) -> None:
 
 def _pipeline(monkeypatch, tmp_path, **kwargs):
     _sources(monkeypatch)
-    return pipeline_mod.EvaluationPipeline(product="lib", output_dir=tmp_path, description="d", model="m",
-                                           provider="openai", **kwargs)
+    return pipeline_mod.EvaluationPipeline(settings=EvaluationSettings(product="lib", output_dir=tmp_path, description="d", model="m",
+                                           provider="openai", **kwargs))
 
 
 def _answers_until(monkeypatch, crash_on_call: int) -> list:
@@ -101,7 +103,7 @@ def test_a_failed_answers_save_names_the_checkpoint_that_keeps_the_answers(monke
         return real(kind, payload, path, *args, **kwargs)
 
     _answers_until(monkeypatch, crash_on_call=0)
-    monkeypatch.setattr(pipeline_mod, "save_artifact", save)
+    monkeypatch.setattr(arm_answering_mod, "save_artifact", save)
     pipe = _pipeline(monkeypatch, tmp_path, checkpoint=pipeline_checkpoint)
 
     with pytest.raises(OSError, match="No space left on device"):
